@@ -251,9 +251,9 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   const group = new THREE.Group();
   const batch = new Batch();
   const edgeMat = new THREE.LineBasicMaterial({
-    color: 0x0b120e,
+    color: mats.c.edge,
     transparent: true,
-    opacity: 0.45
+    opacity: mats.c.edgeOpacity
   });
 
   // Base plates are one dark sheet with recessed slots. Plates nothing stands
@@ -866,28 +866,38 @@ function addRail(kind: string, a: Vec3, b: Vec3, mats: Materials, batch: Batch) 
   }
 }
 
-/** A round brass badge with a number, always facing the camera. */
-function numberSprite(n: number): THREE.Sprite {
+/**
+ * A round badge with a number, always facing the camera: brass on screen, or
+ * for print white with a dark ring and a fixed size on the picture.
+ */
+function numberSprite(n: number, print = false): THREE.Sprite {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#f0b33c';
+  ctx.fillStyle = print ? '#ffffff' : '#f0b33c';
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = '#142a20';
+  ctx.lineWidth = print ? 10 : 8;
+  ctx.strokeStyle = print ? '#15191c' : '#142a20';
   ctx.stroke();
-  ctx.fillStyle = '#142a20';
-  ctx.font = `700 ${n > 9 ? 58 : 72}px 'Barlow Condensed', sans-serif`;
+  ctx.fillStyle = print ? '#15191c' : '#142a20';
+  ctx.font = `700 ${n > 9 ? 58 : 72}px 'Archivo Variable', 'Barlow Condensed', sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(n), size / 2, size / 2 + 4);
   const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false })
+    new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      depthTest: false,
+      // On a printed picture every badge gets the same size, however large
+      // the course.
+      sizeAttenuation: !print
+    })
   );
-  sprite.scale.set(2.6, 2.6, 1);
+  if (print) sprite.scale.set(0.05, 0.05, 1);
+  else sprite.scale.set(2.6, 2.6, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -922,8 +932,11 @@ function idSprite(id: number): THREE.Sprite {
 
 const dimmed = new WeakMap<THREE.Material, THREE.Material>();
 
-/** Fades a group's meshes so the current build step stands out. */
-function setDimmed(group: THREE.Group, on: boolean) {
+/**
+ * Fades a group's meshes so the current build step stands out. For print the
+ * faded pieces stay opaque and only get lighter, so their outlines still show.
+ */
+function setDimmed(group: THREE.Group, on: boolean, print = false) {
   group.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const original =
@@ -936,12 +949,18 @@ function setDimmed(group: THREE.Group, on: boolean) {
     let faded = dimmed.get(original);
     if (!faded) {
       faded = original.clone();
-      faded.transparent = true;
-      faded.opacity = Math.min(original.opacity, 0.55);
-      if ('color' in faded && faded.color instanceof THREE.Color) {
-        faded.color.lerp(new THREE.Color(0x8a9590), 0.5);
+      if (print) {
+        if ('color' in faded && faded.color instanceof THREE.Color) {
+          faded.color.lerp(new THREE.Color(0xffffff), 0.55);
+        }
+      } else {
+        faded.transparent = true;
+        faded.opacity = Math.min(original.opacity, 0.55);
+        if ('color' in faded && faded.color instanceof THREE.Color) {
+          faded.color.lerp(new THREE.Color(0x8a9590), 0.5);
+        }
+        faded.depthWrite = false;
       }
-      faded.depthWrite = false;
       dimmed.set(original, faded);
     }
     o.material = faded;
@@ -1060,7 +1079,9 @@ export function createCourseView(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  // Print pictures use neutral, dimmer light so mid-tone pieces stay mid-tone
+  // on the white page instead of washing out.
+  renderer.toneMappingExposure = options.light ? 0.8 : 1.1;
   container.appendChild(renderer.domElement);
 
   const scene3 = new THREE.Scene();
@@ -1106,8 +1127,12 @@ export function createCourseView(
   floor.receiveShadow = true;
   scene3.add(floor);
 
-  scene3.add(new THREE.HemisphereLight(0xfff6e8, 0x30363b, 1.9));
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+  scene3.add(
+    options.light
+      ? new THREE.HemisphereLight(0xffffff, 0x60666b, 1.6)
+      : new THREE.HemisphereLight(0xfff6e8, 0x30363b, 1.9)
+  );
+  const sun = new THREE.DirectionalLight(options.light ? 0xffffff : 0xfff1dc, 2.0);
   sun.position.set(centre.x - radius * 0.8, centre.y + radius * 1.8, centre.z + radius * 0.7);
   sun.target.position.copy(centre);
   sun.castShadow = true;
@@ -1158,6 +1183,99 @@ export function createCourseView(
     controls.target.copy(centre);
     controls.update();
     requestRender();
+  };
+
+  /**
+   * Places the camera for a printed picture: one steep view direction for
+   * every step, so steps compare, with the placed pieces filling the picture
+   * and centred in it.
+   */
+  const fitStill = () => {
+    // Look across the course's shorter side, so its longer extent runs along
+    // the landscape picture.
+    const dir = (
+      size.z > size.x * 1.1
+        ? new THREE.Vector3(0.62, 0.95, 0.18)
+        : new THREE.Vector3(0.18, 0.95, 0.62)
+    ).normalize();
+    const corners: THREE.Vector3[] = [];
+    // The badges stand on leader lines above the highest pieces.
+    const top = box.max.y + Math.max(3, radius * 0.12) * 2;
+    for (const x of [box.min.x, box.max.x])
+      for (const y of [box.min.y, top])
+        for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    const target = centre.clone();
+    const extent = () => {
+      camera.updateMatrixWorld();
+      const b = new THREE.Box2();
+      for (const c of corners) {
+        const p = c.clone().project(camera);
+        b.expandByPoint(new THREE.Vector2(p.x, p.y));
+      }
+      return b;
+    };
+    const place = (d: number) => {
+      camera.position.copy(target).addScaledVector(dir, d);
+      camera.lookAt(target);
+    };
+    // Fit the distance, then move the target so the pieces sit in the middle,
+    // and fit once more.
+    for (let round = 0; round < 3; round++) {
+      let lo = 1;
+      let hi = radius * 20;
+      for (let k = 0; k < 40; k++) {
+        const mid = (lo + hi) / 2;
+        place(mid);
+        const e = extent();
+        const fits =
+          Math.max(Math.abs(e.min.x), Math.abs(e.max.x), Math.abs(e.min.y), Math.abs(e.max.y)) <=
+          0.9;
+        if (fits) hi = mid;
+        else lo = mid;
+      }
+      place(hi);
+      const e = extent();
+      const c = e.getCenter(new THREE.Vector2());
+      // Shift by the off-centre amount in the camera plane.
+      if (round === 2) break;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const dist = camera.position.distanceTo(target);
+      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist;
+      const halfW = halfH * camera.aspect;
+      target.addScaledVector(right, c.x * halfW).addScaledVector(up, c.y * halfH);
+    }
+    camera.near = 0.5;
+    camera.far = radius * 40;
+    camera.updateProjectionMatrix();
+  };
+
+  /**
+   * Raises a step's print badges on their leader lines until none covers an
+   * earlier one in the picture.
+   */
+  const separateBadges = (step: number) => {
+    const badges = stepBadges[step] ?? [];
+    camera.updateMatrixWorld();
+    // A badge is drawn about 7% of the picture height across, which is 0.14
+    // in normalised device units.
+    const gap = 0.15;
+    const placed: THREE.Vector2[] = [];
+    const climb = Math.max(1.5, radius * 0.05);
+    for (const b of badges) {
+      const flat = (v: THREE.Vector3) => {
+        // The world group mirrors z.
+        const p = new THREE.Vector3(v.x, v.y, -v.z).project(camera);
+        return new THREE.Vector2(p.x * camera.aspect, p.y);
+      };
+      let at = flat(b.label.position);
+      for (let k = 0; k < 12 && placed.some((q) => q.distanceTo(at) < gap); k++) {
+        b.label.position.y += climb;
+        at = flat(b.label.position);
+      }
+      placed.push(at);
+      b.leader.geometry.setFromPoints([b.base, b.label.position.clone()]);
+    }
   };
 
   // Marbles and their routes
@@ -1440,7 +1558,11 @@ export function createCourseView(
   // brass outline on the tiles each step adds.
   let stepGroups: { model: THREE.Group; mark: THREE.Group; centre: THREE.Vector3 | null }[] | null =
     null;
-  const markMat = new THREE.MeshBasicMaterial({ color: 0xf0b33c });
+  // Print badges of each step, so a picture can move them apart.
+  const stepBadges: { label: THREE.Sprite; leader: THREE.Line; base: THREE.Vector3 }[][] = [];
+  const print = !!options.light;
+  const markMat = new THREE.MeshBasicMaterial({ color: print ? 0x15191c : 0xf0b33c });
+  const leaderMat = new THREE.LineBasicMaterial({ color: 0x15191c, depthTest: false });
   // Only the marbles and their route tubes give way to the build steps. The
   // highlight copies, hover highlight and labels keep their own visibility.
   const routes = (): THREE.Object3D[] => [
@@ -1462,13 +1584,15 @@ export function createCourseView(
           const t = data.scene.tiles[i];
           const [x, z] = cellCentre(t.cell);
           const ring = new THREE.Mesh(
-            hexRing(CELL_RADIUS * 1.02, CELL_RADIUS * 0.9, 0.08),
+            hexRing(CELL_RADIUS * (print ? 1.08 : 1.02), CELL_RADIUS * (print ? 0.84 : 0.9), 0.08),
             markMat
           );
           ring.position.set(x, levelHeight(t.level) + 0.02, z);
           mark.add(ring);
         }
         const centre = new THREE.Vector3();
+        const badges: (typeof stepBadges)[number] = [];
+        stepBadges.push(badges);
         s.placements.forEach((p, n) => {
           let cell: [number, number];
           let base: number;
@@ -1485,9 +1609,24 @@ export function createCourseView(
             top = levelHeight(pillar.upper);
           }
           const [x, z] = cellCentre(cell);
-          const label = numberSprite(n + 1);
-          label.position.set(x, top + 1.6, z);
+          const label = numberSprite(n + 1, print);
+          // For print the badges stand on leader lines of three heights, so
+          // the badges of neighbouring pieces do not cover each other.
+          const lift = print ? Math.max(3, radius * 0.12) * (1 + (n % 3) * 0.5) : 1.6;
+          label.position.set(x, top + lift, z);
           mark.add(label);
+          if (print) {
+            const leader = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(x, top, z),
+                new THREE.Vector3(x, top + lift, z)
+              ]),
+              leaderMat
+            );
+            leader.renderOrder = 9;
+            mark.add(leader);
+            badges.push({ label, leader, base: new THREE.Vector3(x, top, z) });
+          }
           // The world group mirrors z.
           centre.add(new THREE.Vector3(x, base, -z));
         });
@@ -1504,7 +1643,7 @@ export function createCourseView(
     stepGroups?.forEach((g, i) => {
       g.model.visible = step !== null && i <= step;
       g.mark.visible = step === i;
-      setDimmed(g.model, step !== null && i < step);
+      setDimmed(g.model, step !== null && i < step, print);
     });
     // Keep the view direction and move it over the step's new pieces.
     const focus = step !== null ? stepGroups?.[step]?.centre : null;
@@ -1561,11 +1700,12 @@ export function createCourseView(
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       setStep(step);
-      resetCamera();
+      fitStill();
+      separateBadges(step);
       renderer.render(scene3, camera);
       // Read the drawing buffer in the same task as the render, before the
       // browser may clear it.
-      return renderer.domElement.toDataURL('image/jpeg', 0.88);
+      return renderer.domElement.toDataURL('image/jpeg', 0.85);
     },
     dispose() {
       if (frame) cancelAnimationFrame(frame);

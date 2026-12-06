@@ -20,9 +20,10 @@
     )
   );
 
-  // Size of each step picture in pixels; about 190 dpi across a printed page.
-  const WIDTH = 1200;
-  const HEIGHT = 750;
+  // Size of each step picture in pixels: about 300 dpi at two thirds of an A4
+  // page's width.
+  const WIDTH = 1600;
+  const HEIGHT = 1000;
   let images = $state<string[]>([]);
   let done = $state(0);
   let noWebgl = $state(false);
@@ -290,16 +291,13 @@
     margin: 0;
     color: var(--color-ink-soft);
   }
-  .print-step {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
   .number {
     margin-right: 0.6rem;
   }
   .step-top {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    break-inside: avoid;
     gap: 1rem;
     align-items: start;
   }
@@ -353,8 +351,8 @@
     position: fixed;
     left: -10000px;
     top: 0;
-    width: 1200px;
-    height: 750px;
+    width: 1600px;
+    height: 1000px;
     pointer-events: none;
   }
   @media (max-width: 760px) {
@@ -409,9 +407,14 @@
     :global(body) {
       background: #fff !important;
     }
-    .step-top,
+    .step-top {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
     .step-lists {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    h2 {
+      break-after: avoid;
     }
     .head {
       border-top: 0;
