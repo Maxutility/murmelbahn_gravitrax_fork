@@ -176,6 +176,10 @@ mod tests {
     #[test]
     fn the_same_courses_give_the_same_etag() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../lib/tests/test-data");
+        if !std::path::Path::new(dir).exists() {
+            eprintln!("{dir} not present, skipping");
+            return;
+        }
         let load = || {
             let mut loaded = LoadedIndex::default();
             for code in ["2AIYOOC4ZT", "2AV8D3WVQH", "2BB4BK7AIM"] {

@@ -248,20 +248,27 @@ mod tests {
     use crate::app::course::SavedCourse;
     use crate::generate::flow::routes;
 
-    fn of(code: &str) -> Option<Verdict> {
+    /// The verdict for a corpus course, or `None` when the local-only corpus
+    /// is not present, as in CI.
+    fn of(code: &str) -> Option<Option<Verdict>> {
         let path = format!(
             "{}/tests/test-data/{code}.course",
             env!("CARGO_MANIFEST_DIR")
         );
+        if !std::path::Path::new(&path).exists() {
+            eprintln!("{path} not present, skipping");
+            return None;
+        }
         let course = SavedCourse::from_path(&path).expect("corpus course").course;
         let board = Board::from_course(&course);
         let cat = Catalogue::shared();
-        verdict(&board, &routes(&board, cat), cat)
+        Some(verdict(&board, &routes(&board, cat), cat))
     }
 
     #[test]
     fn a_course_without_a_start_blames_the_course() {
-        let v = of("OS9QUH62RD").expect("does not run");
+        let Some(v) = of("OS9QUH62RD") else { return };
+        let v = v.expect("does not run");
         assert_eq!((v.blame, v.reason), (Blame::Course, Reason::NoStart));
     }
 
@@ -269,7 +276,8 @@ mod tests {
     fn a_marble_rolling_back_onto_a_trampoline_blames_the_course() {
         // The app loses this marble the same way: over the trampoline, up a
         // slope it cannot climb, and back onto the mat.
-        let Some(v) = of("RVNU8SN7OP") else {
+        let Some(v) = of("RVNU8SN7OP") else { return };
+        let Some(v) = v else {
             panic!("RVNU8SN7OP runs to the end");
         };
         assert_eq!(
@@ -284,7 +292,9 @@ mod tests {
 
     #[test]
     fn a_course_that_runs_has_no_verdict() {
-        assert_eq!(of("W9M3TKXB26"), None);
+        if let Some(v) = of("W9M3TKXB26") {
+            assert_eq!(v, None);
+        }
     }
 
     fn placed(
@@ -323,6 +333,10 @@ mod tests {
         let cat = Catalogue::shared();
         let mut found = None;
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/test-data");
+        if !std::path::Path::new(dir).exists() {
+            eprintln!("{dir} not present, skipping");
+            return;
+        }
         let mut paths: Vec<_> = std::fs::read_dir(dir)
             .expect("corpus")
             .flatten()
