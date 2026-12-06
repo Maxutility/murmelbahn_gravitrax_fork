@@ -286,6 +286,29 @@ console.log('build steps');
   await page.close();
 }
 
+console.log('print instructions');
+{
+  const file = await render('/course/TESTFINISH/print', 'print');
+  const { page, errors } = await open(file, { width: 1240, height: 1600 });
+  await page
+    .waitForFunction(
+      () => {
+        const b = document.querySelector('.controls button');
+        return b && !b.disabled;
+      },
+      { timeout: 60000 }
+    )
+    .catch(() => {});
+  const images = await page.$$eval(
+    '.picture img',
+    (els) => els.filter((e) => e.getAttribute('src')?.startsWith('data:image/jpeg')).length
+  );
+  const steps = await page.$$eval('.print-step', (els) => els.length);
+  check('print: every step gets a picture', steps > 0 && images === steps, `${images}/${steps}`);
+  check('print: no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await page.close();
+}
+
 console.log('what can I build');
 await bothWidths(
   'build page',

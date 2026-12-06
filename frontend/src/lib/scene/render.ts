@@ -20,7 +20,7 @@ import {
   zipMastTop
 } from './geometry';
 import type { Scene, SceneExit, SceneResponse, SceneTile } from './types';
-import { COLOURS, FAMILY_COLOURS, MARBLE_COLOURS } from './palette';
+import { COLOURS, FAMILY_COLOURS, LIGHT_COLOURS, MARBLE_COLOURS, type Palette } from './palette';
 import { pieceLabel } from './names';
 import type { BuildStep } from './steps';
 
@@ -142,6 +142,8 @@ function lighten(colour: number, amount: number): number {
 class Materials {
   private cache = new Map<string, THREE.Material>();
 
+  constructor(readonly c: Palette = COLOURS) {}
+
   standard(colour: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) {
     const key = `${colour}:${JSON.stringify(opts)}`;
     let m = this.cache.get(key);
@@ -260,19 +262,19 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
     scene.layers.filter((l) => l.kind === 'BaseLayerPiece').map((l) => `${l.cell[0]},${l.cell[1]}`)
   );
   const used = new Set(scene.tiles.map((t) => t.holder));
-  const plateMat = mats.standard(COLOURS.plate, { roughness: 0.85 });
-  const slotMat = mats.standard(COLOURS.plateSlot, { roughness: 0.9 });
-  const fadedPlate = mats.standard(COLOURS.plate, {
+  const plateMat = mats.standard(mats.c.plate, { roughness: 0.85 });
+  const slotMat = mats.standard(mats.c.plateSlot, { roughness: 0.9 });
+  const fadedPlate = mats.standard(mats.c.plate, {
     roughness: 0.85,
     transparent: true,
     opacity: 0.35
   });
-  const glassMat = mats.standard(COLOURS.glass, {
+  const glassMat = mats.standard(mats.c.glass, {
     transparent: true,
     opacity: 0.32,
     roughness: 0.08
   });
-  const glassEdge = mats.standard(COLOURS.glass, {
+  const glassEdge = mats.standard(mats.c.glass, {
     roughness: 0.2,
     transparent: true,
     opacity: 0.7
@@ -311,7 +313,7 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   }
 
   // Stacker columns under tiles and as pillars.
-  const stackerMat = mats.standard(COLOURS.stacker, {
+  const stackerMat = mats.standard(mats.c.stacker, {
     roughness: 0.35,
     transparent: true,
     opacity: 0.85
@@ -355,7 +357,7 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   group.add(pick);
 
   // Walls and balconies
-  const wallMat = mats.standard(COLOURS.wall, { transparent: true, opacity: 0.55, roughness: 0.3 });
+  const wallMat = mats.standard(mats.c.wall, { transparent: true, opacity: 0.55, roughness: 0.3 });
   for (const [wi, wall] of scene.walls.entries()) {
     if (only && !only.walls.has(wi)) continue;
     const [ax, az] = cellCentre(wall.from);
@@ -374,7 +376,7 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
       const [x, z] = cellCentre(b.cell);
       const slab = hexPrism(TILE_RADIUS, SMALL_STACKER);
       const mm = at(x, levelHeight(b.level - 1), z);
-      batch.add(slab, mats.standard(COLOURS.balcony), mm);
+      batch.add(slab, mats.standard(mats.c.balcony), mm);
       batch.edges(slab, mm);
     }
   }
@@ -442,7 +444,7 @@ function addTile(scene: Scene, tile: SceneTile, mats: Materials, batch: Batch): 
   if (isTower(tile.kind)) {
     const h = TOWER_STACKERS * SMALL_STACKER;
     const geo = hexPrism(TILE_RADIUS * 0.9, h);
-    const mat = mats.standard(COLOURS.stacker, {
+    const mat = mats.standard(mats.c.stacker, {
       transparent: true,
       opacity: 0.5,
       roughness: 0.25
@@ -458,7 +460,7 @@ function addTile(scene: Scene, tile: SceneTile, mats: Materials, batch: Batch): 
   // base; their raised part is drawn as a mechanism.
   const top = low > 1 ? 0.32 : Math.max(0.32, low + 0.1);
   const body = hexPrism(TILE_RADIUS, top);
-  const bodyColour = fam === 'holder' ? COLOURS.balcony : COLOURS.tile;
+  const bodyColour = fam === 'holder' ? mats.c.balcony : mats.c.tile;
   batch.add(body, mats.standard(bodyColour, { roughness: 0.6 }), at(cx, base, cz));
   batch.edges(body, at(cx, base, cz));
   if (fam !== 'holder') {
@@ -472,8 +474,8 @@ function addTile(scene: Scene, tile: SceneTile, mats: Materials, batch: Batch): 
   // Grooves: a dark channel between paired sides with a light lip on both
   // edges, or spokes from each unpaired exit into a cup.
   const y = base + top + 0.012;
-  const grooveMat = mats.standard(COLOURS.groove, { roughness: 0.8, side: THREE.DoubleSide });
-  const lipMat = mats.standard(COLOURS.lip, { roughness: 0.4, side: THREE.DoubleSide });
+  const grooveMat = mats.standard(mats.c.groove, { roughness: 0.8, side: THREE.DoubleSide });
+  const lipMat = mats.standard(mats.c.lip, { roughness: 0.4, side: THREE.DoubleSide });
   const groove = (pts: Vec3[]) => {
     batch.add(ribbon(pts, GROOVE_WIDTH), grooveMat, undefined, false);
     const lip = pts.map((p) => [p[0], p[1] + 0.004, p[2]] as Vec3);
@@ -522,7 +524,7 @@ function addZipline(
   batch: Batch
 ): number {
   const mat = mats.standard(lighten(colour, 0.25), { roughness: 0.35 });
-  const dark = mats.standard(COLOURS.tile, { roughness: 0.5 });
+  const dark = mats.standard(mats.c.tile, { roughness: 0.5 });
   const steel = mats.standard(0x8a9096, { roughness: 0.3, metalness: 0.7 });
   const [tx, ty, tz] = zipMastTop(scene, tile);
   const h = ty - y;
@@ -564,7 +566,7 @@ function addMechanism(
   batch: Batch
 ): number {
   const mat = mats.standard(lighten(colour, 0.25), { roughness: 0.35 });
-  const dark = mats.standard(COLOURS.tile, { roughness: 0.5 });
+  const dark = mats.standard(mats.c.tile, { roughness: 0.5 });
   const put = (geo: THREE.BufferGeometry, m: THREE.Material, dy = 0) =>
     batch.add(geo, m, at(x, y + dy, z));
   const y = base + top;
@@ -619,7 +621,7 @@ function addMechanism(
     });
     batch.add(frame, frameMat, m);
     batch.add(rim, frameMat, m);
-    batch.add(sheet, mats.standard(COLOURS.groove, { roughness: 0.9 }), m);
+    batch.add(sheet, mats.standard(mats.c.groove, { roughness: 0.9 }), m);
     return y + lift + 0.4;
   }
   if (kind === 'Transfer') {
@@ -830,7 +832,7 @@ function addRail(kind: string, a: Vec3, b: Vec3, mats: Materials, batch: Batch) 
   if (kind.startsWith('FlexTube')) {
     batch.add(
       new THREE.TubeGeometry(curve, 16, 0.55, 10),
-      mats.standard(COLOURS.glass, { transparent: true, opacity: 0.4, roughness: 0.1 })
+      mats.standard(mats.c.glass, { transparent: true, opacity: 0.4, roughness: 0.1 })
     );
     return;
   }
@@ -849,7 +851,7 @@ function addRail(kind: string, a: Vec3, b: Vec3, mats: Materials, batch: Batch) 
         p.z + (dx / l) * 0.34 * sign
       );
     });
-  const rodMat = mats.standard(COLOURS.rail, { roughness: 0.25, metalness: 0.55 });
+  const rodMat = mats.standard(mats.c.rail, { roughness: 0.25, metalness: 0.55 });
   for (const sign of [1, -1]) {
     // A straight rail's rods are straight, one segment each.
     const segments = control === mid ? 1 : 12;
@@ -858,7 +860,7 @@ function addRail(kind: string, a: Vec3, b: Vec3, mats: Materials, batch: Batch) 
       rodMat
     );
   }
-  const clipMat = mats.standard(COLOURS.clip, { roughness: 0.5 });
+  const clipMat = mats.standard(mats.c.clip, { roughness: 0.5 });
   for (const end of [pts[1], pts[pts.length - 2]]) {
     batch.add(new THREE.BoxGeometry(0.95, 0.14, 0.32), clipMat, at(end.x, end.y - 0.08, end.z));
   }
@@ -994,6 +996,11 @@ export interface CourseView {
   pause(): void;
   readonly playing: boolean;
   resetCamera(): void;
+  /**
+   * Draws the course built up to `step`, framed on the whole course, into a
+   * `width` by `height` JPEG and returns it as a data URL.
+   */
+  still(step: number, width: number, height: number): string;
   dispose(): void;
 }
 
@@ -1037,6 +1044,8 @@ export function createCourseView(
     transparent?: boolean;
     /** Labels every piece with its id in `scene.tiles`, for describing problems. */
     debug?: boolean;
+    /** White table and light pieces, for printing. */
+    light?: boolean;
     steps?: BuildStep[];
     onPlayingChange?: (playing: boolean) => void;
     onHover?: (info: HoverInfo | null) => void;
@@ -1055,8 +1064,8 @@ export function createCourseView(
   container.appendChild(renderer.domElement);
 
   const scene3 = new THREE.Scene();
-  scene3.background = options.transparent ? null : new THREE.Color(COLOURS.table);
-  const mats = new Materials();
+  const mats = new Materials(options.light ? LIGHT_COLOURS : COLOURS);
+  scene3.background = options.transparent ? null : new THREE.Color(mats.c.table);
 
   // The app shows courses mirrored relative to the save format's axes.
   const world = new THREE.Group();
@@ -1087,9 +1096,10 @@ export function createCourseView(
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(radius * 16, radius * 16),
-    options.transparent
-      ? new THREE.ShadowMaterial({ opacity: 0.35 })
-      : mats.standard(COLOURS.table, { roughness: 1 })
+    // A light table is the page itself: only the shadows are drawn on it.
+    options.transparent || options.light
+      ? new THREE.ShadowMaterial({ opacity: options.light ? 0.18 : 0.35 })
+      : mats.standard(mats.c.table, { roughness: 1 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(centre.x, -SMALL_STACKER - 0.01, centre.z);
@@ -1343,12 +1353,12 @@ export function createCourseView(
   // everything so it shows through pieces in front.
   const highlight = new THREE.Group();
   const ringMat = new THREE.MeshBasicMaterial({
-    color: COLOURS.marble,
+    color: mats.c.marble,
     depthTest: false,
     transparent: true
   });
   const glowMat = new THREE.MeshBasicMaterial({
-    color: COLOURS.marble,
+    color: mats.c.marble,
     depthTest: false,
     depthWrite: false,
     transparent: true,
@@ -1545,6 +1555,18 @@ export function createCourseView(
       return playing;
     },
     resetCamera,
+    still(step: number, width: number, height: number) {
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      setStep(step);
+      resetCamera();
+      renderer.render(scene3, camera);
+      // Read the drawing buffer in the same task as the render, before the
+      // browser may clear it.
+      return renderer.domElement.toDataURL('image/jpeg', 0.88);
+    },
     dispose() {
       if (frame) cancelAnimationFrame(frame);
       observer.disconnect();

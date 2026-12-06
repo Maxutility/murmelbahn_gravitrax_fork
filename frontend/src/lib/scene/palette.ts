@@ -1,6 +1,23 @@
 import type { Family } from './geometry';
 
-export const COLOURS = {
+export interface Palette {
+  table: number;
+  plate: number;
+  plateSlot: number;
+  ivory: number;
+  groove: number;
+  lip: number;
+  tile: number;
+  clip: number;
+  stacker: number;
+  glass: number;
+  rail: number;
+  wall: number;
+  balcony: number;
+  marble: number;
+}
+
+export const COLOURS: Palette = {
   table: 0x22272b,
   plate: 0x384146,
   plateSlot: 0x2a3135,
@@ -14,6 +31,27 @@ export const COLOURS = {
   rail: 0xcfe3ee,
   wall: 0x7d8f99,
   balcony: 0x8a969c,
+  marble: 0xe8572a
+};
+
+/**
+ * For printing: a white table and light pieces with darker grooves and rails,
+ * so little ink goes on the page and light pieces keep their edges.
+ */
+export const LIGHT_COLOURS: Palette = {
+  table: 0xffffff,
+  plate: 0xe8ebed,
+  plateSlot: 0xd3d9dc,
+  ivory: 0xf6f3ec,
+  groove: 0x50585e,
+  lip: 0x9aa3a8,
+  tile: 0xc7ced2,
+  clip: 0x6f7b84,
+  stacker: 0xd5dde1,
+  glass: 0xa9d3e6,
+  rail: 0x8fa9b8,
+  wall: 0x8c9ca5,
+  balcony: 0x98a3a9,
   marble: 0xe8572a
 };
 

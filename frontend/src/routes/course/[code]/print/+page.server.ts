@@ -1,0 +1,34 @@
+import { error } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
+import { fetchSavedCourse, fetchBom, fetchScene, RateLimitedError } from '$lib/api';
+import { bomSections } from '$lib/bom';
+import { t } from '$lib/i18n/messages';
+
+export const load: PageServerLoad = async ({ params, fetch, locals }) => {
+  const code = params.code.toUpperCase();
+  const m = t(locals.lang);
+  let saved, bom, scene;
+  try {
+    [saved, bom, scene] = await Promise.all([
+      fetchSavedCourse(code, fetch),
+      fetchBom(code, fetch),
+      fetchScene(code, fetch).catch(() => null)
+    ]);
+  } catch (e) {
+    if (e instanceof RateLimitedError) throw error(429, m.course.tooManyLookups(e.retryAfter));
+    throw e;
+  }
+  if (!saved || !bom) throw error(404, m.course.notFound(code));
+
+  const ts = saved.course.meta_data.creation_timestamp;
+  const title = saved.course.meta_data.title.trim() || scene?.title.trim() || code;
+  return {
+    code,
+    title,
+    version: saved.header.version,
+    created: ts > 0 ? new Date(ts).toISOString().slice(0, 10) : null,
+    sections: bomSections(bom, locals.lang),
+    scene,
+    seo: { title: m.print.title(title), description: m.print.description(title, code) }
+  };
+};

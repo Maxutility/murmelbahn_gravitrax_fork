@@ -64,6 +64,9 @@
       </a>
       <a class="pill" href="#build">{m.course.buildIt}</a>
       <a class="pill" href="#parts">{m.course.parts}</a>
+      {#if data.scene}
+        <a class="pill" href={`/course/${data.code}/print`}>{m.print.link}</a>
+      {/if}
     </div>
     <CanIBuild code={data.code} />
   </header>
@@ -107,6 +110,7 @@
     {/if}
     <p class="downloads">
       {m.course.download}:
+      <a href={`/course/${data.code}/print`}>{m.print.link}</a> ·
       <a href={`/api/course/${data.code}/bom?format=csv`}>{m.course.csv}</a> ·
       <a href={`/api/course/${data.code}/bom`}>{m.course.json}</a> ·
       <a href={`/api/course/${data.code}/dump`}>{m.course.dump}</a> ·

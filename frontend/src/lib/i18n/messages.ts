@@ -78,6 +78,25 @@ const en = {
     description: (title: string, code: string) =>
       `The GraviTrax course ${title} (${code}) in 3D, with every piece you need and building instructions.`
   },
+  print: {
+    link: 'Print instructions',
+    steps: 'Steps',
+    title: (title: string) => `Building instructions: ${title}`,
+    description: (title: string, code: string) =>
+      `Printable building instructions for the GraviTrax course ${title} (${code}): the parts list and every build step with a picture.`,
+    print: 'Print or save as PDF',
+    preparing: (n: number, total: number) => `Preparing picture ${n} of ${total}…`,
+    ready: (total: number) => `All ${total} steps are ready to print.`,
+    noWebgl:
+      'This browser cannot draw the 3D pictures. The steps below have the plan and the piece lists only.',
+    back: 'Back to the course',
+    step: (n: number, total: number) => `Step ${n} of ${total}`,
+    add: 'Put down',
+    parts: 'Parts for this step',
+    noScene:
+      'There is no model for this course, so there are no step pictures. The parts list is complete.',
+    hint: 'Each picture shows the course up to that step. Earlier steps are faded, new pieces are outlined and numbered as in the list next to it.'
+  },
   view: {
     aria: (title: string) =>
       `3D model of the course ${title}. Drag to move it, right-drag to turn, click and scroll or pinch with two fingers to zoom.`,
@@ -532,6 +551,25 @@ const de: Messages = {
       `${code} ist die Bezeichnung einer erzeugten Bahn, kein Bahn-Code aus der GraviTrax-App. Erzeugte Bahnen holst du über den Link zurück, den du auf der Generator-Seite kopiert hast.`,
     description: (title, code) =>
       `Die GraviTrax-Bahn ${title} (${code}) in 3D, mit allen Teilen und einer Bauanleitung.`
+  },
+  print: {
+    link: 'Anleitung drucken',
+    steps: 'Schritte',
+    title: (title) => `Bauanleitung: ${title}`,
+    description: (title, code) =>
+      `Bauanleitung zum Drucken für die GraviTrax-Bahn ${title} (${code}): Teileliste und jeder Bauschritt mit Bild.`,
+    print: 'Drucken oder als PDF speichern',
+    preparing: (n, total) => `Bild ${n} von ${total} wird vorbereitet…`,
+    ready: (total) => `Alle ${total} Schritte sind druckbereit.`,
+    noWebgl:
+      'Dieser Browser kann die 3D-Bilder nicht zeichnen. Die Schritte unten haben nur die Draufsicht und die Teilelisten.',
+    back: 'Zurück zur Bahn',
+    step: (n, total) => `Schritt ${n} von ${total}`,
+    add: 'Aufstellen',
+    parts: 'Teile für diesen Schritt',
+    noScene:
+      'Für diese Bahn gibt es kein Modell, daher keine Bilder zu den Schritten. Die Teileliste ist vollständig.',
+    hint: 'Jedes Bild zeigt die Bahn bis zu diesem Schritt. Frühere Schritte sind blass, neue Teile umrandet und nummeriert wie in der Liste daneben.'
   },
   view: {
     aria: (title) =>
