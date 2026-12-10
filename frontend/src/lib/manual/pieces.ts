@@ -359,17 +359,48 @@ export function tileModel(
     add(new THREE.CylinderGeometry(1.25, 1.25, 0.25, 32), 'green', -0.25, h, 0);
     height = h + 0.25;
   } else if (kind === 'Lever') {
-    // A white block at the back with a green lever arm over the channel.
-    add(new THREE.BoxGeometry(1.0, 2.5, 1.7), 'piece', -1.25, 1.25, 0);
-    add(new THREE.BoxGeometry(2.1, 0.3, 0.55), 'green', 0.0, top + 0.9, 0);
+    // As in the manual: a tall white wall beside the channel with its top
+    // corner cut off, a green arm hanging from a hub with two grey discs,
+    // and a white fin in front of the arm's foot. The marble comes in
+    // through local side 3 and is flung out over side 0, 3.55 up.
+    const wallH = 3.7;
+    const w = 1.05;
+    const outline2d = new THREE.Shape();
+    outline2d.moveTo(-w, 0);
+    outline2d.lineTo(w, 0);
+    outline2d.lineTo(w, wallH - 0.9);
+    outline2d.lineTo(w - 0.9, wallH);
+    outline2d.lineTo(-w, wallH);
+    outline2d.closePath();
+    const wall = new THREE.ExtrudeGeometry(outline2d, { depth: 0.8, bevelEnabled: false });
+    add(wall, 'piece', 0, 0, -1.8);
+    const hubY = 2.55;
+    const arm = new THREE.CylinderGeometry(1.0, 1.0, 0.16, 28, 1, false, 0, Math.PI);
+    add(arm.rotateX(Math.PI / 2).rotateZ(-Math.PI / 2), 'green', 0.15, hubY, -1.05);
     add(
-      new THREE.CylinderGeometry(0.28, 0.28, 0.9, 16).rotateX(Math.PI / 2),
+      new THREE.BoxGeometry(0.55, hubY - top - 0.2, 0.16),
       'green',
-      -0.75,
-      top + 0.9,
-      0
+      0.0,
+      (hubY + top + 0.2) / 2,
+      -1.05
     );
-    height = 2.6;
+    add(new THREE.BoxGeometry(0.7, 0.16, 0.5), 'green', 0.0, top + 0.2, -0.85);
+    for (const x of [-0.3, 0.6])
+      add(
+        new THREE.CylinderGeometry(0.34, 0.34, 0.3, 20).rotateX(Math.PI / 2),
+        'railDark',
+        x,
+        hubY + 0.15,
+        -0.85
+      );
+    add(
+      new THREE.CylinderGeometry(0.12, 0.3, 1.3, 4, 1).rotateY(Math.PI / 4),
+      'piece',
+      0.55,
+      top + 0.65,
+      -0.75
+    );
+    height = wallH;
   } else if (kind === 'Trigger') {
     // A green flap in the channel that the marble pushes down.
     add(new THREE.BoxGeometry(0.16, 0.5, 0.95), 'green', 0, low + 0.25, 0);
