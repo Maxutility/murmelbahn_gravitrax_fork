@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { replaceState } from '$app/navigation';
-  import CoursePlan from '$lib/components/CoursePlan.svelte';
   import { t } from '$lib/i18n/messages';
   import type { Lang } from '$lib/i18n/lang';
   import type { BomSection } from '$lib/bom';
@@ -52,14 +51,17 @@
     sections.reduce((sum, s) => sum + s.rows.reduce((a, r) => a + r.count, 0), 0)
   );
 
-  // Size of each step picture in pixels: about 300 dpi at two thirds of an A4
-  // page's width.
+  // Size of each step picture in pixels, shaped like the space it gets on
+  // the page: 7.8 x 6.8 in on a landscape page, 5.8 x 4.3 in on half a
+  // portrait one, beside the parts list.
   const WIDTH = 1600;
-  const HEIGHT = 1000;
+  const pictureHeight = $derived(perPage === 1 ? 1395 : 1186);
   let images = $state<string[]>([]);
   /** Part pictures by `PartCount.icon` key. */
   let icons = $state<Record<string, string>>({});
   const ICON = 160;
+  /** Above this many kinds of part, a step's list gets smaller rows to fit beside its picture. */
+  const MANY_PARTS = 8;
   let done = $state(0);
   let noWebgl = $state(false);
   let mounted = $state(false);
@@ -69,7 +71,7 @@
 
   const ready = $derived(!waiting && (!scene || noWebgl || done === steps.length));
 
-  async function prepare(current: SceneResponse, list: typeof steps) {
+  async function prepare(current: SceneResponse, list: typeof steps, height: number) {
     const id = ++run;
     images = [];
     done = 0;
@@ -95,7 +97,7 @@
       icons = drawn;
       for (let i = 0; i < list.length; i++) {
         if (id !== run) return;
-        images[i] = stage.picture(i, WIDTH, HEIGHT);
+        images[i] = stage.picture(i, WIDTH, height);
         done = i + 1;
         // Let the page paint the progress between pictures.
         await new Promise((r) => setTimeout(r, 0));
@@ -113,10 +115,10 @@
   });
 
   // Draws the pictures once the page is in the browser, and again whenever
-  // the course arrives or the pieces per step change.
+  // the course arrives or the pieces per step or steps per page change.
   $effect(() => {
     if (!mounted || !scene) return;
-    prepare(scene, steps);
+    prepare(scene, steps, pictureHeight);
   });
 
   /** Keeps a print setting in the address, so the link brings it back. */
@@ -135,11 +137,6 @@
     perPage = Number((event.currentTarget as HTMLSelectElement).value) === 2 ? 2 : 1;
     remember('pp', perPage);
   }
-
-  const builtUpTo = (i: number) => ({
-    tiles: new Set(steps.slice(0, i + 1).flatMap((s) => s.tiles)),
-    rails: new Set(steps.slice(0, i + 1).flatMap((s) => s.rails))
-  });
 </script>
 
 <svelte:head>
@@ -241,36 +238,16 @@
 
   {#if scene && steps.length}
     {#each steps as step, i (i)}
-      {@const built = builtUpTo(i)}
       <section class="print-step" class:page-start={i % perPage === 0} data-step={i + 1}>
         <h2>
           <span class="number">{m.print.step(i + 1, steps.length)}</span>
           {step.title}
         </h2>
-        <div class="step-top">
-          <figure class="picture">
-            {#if images[i]}
-              <img src={images[i]} alt={m.print.step(i + 1, steps.length)} />
-            {:else if !noWebgl}
-              <div class="placeholder"></div>
-            {/if}
-          </figure>
-          <div class="plan">
-            <CoursePlan
-              data={scene}
-              built={built.tiles}
-              builtRails={built.rails}
-              marked={new Set(step.tiles)}
-              compact
-              light
-            />
-          </div>
-        </div>
-        <div class="step-lists">
+        <div class="step-body">
           {#if step.parts.length}
             <div class="parts-box">
               <h3>{m.print.parts}</h3>
-              <ul class="step-parts">
+              <ul class="step-parts" class:many={step.parts.length > MANY_PARTS}>
                 {#each step.parts as part (part.label)}
                   <li class="part">
                     {#if icons[part.icon]}
@@ -285,6 +262,17 @@
               </ul>
             </div>
           {/if}
+          <figure class="picture">
+            {#if images[i]}
+              <img
+                src={images[i]}
+                alt={m.print.step(i + 1, steps.length)}
+                style:aspect-ratio="{WIDTH} / {pictureHeight}"
+              />
+            {:else if !noWebgl}
+              <div class="placeholder" style:aspect-ratio="{WIDTH} / {pictureHeight}"></div>
+            {/if}
+          </figure>
         </div>
       </section>
     {/each}
@@ -388,18 +376,12 @@
   .number {
     margin-right: 0.6rem;
   }
-  .step-top {
+  /* The step's parts down the left, as in the manuals, the picture beside them. */
+  .step-body {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    break-inside: avoid;
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3.5fr);
     gap: 1rem;
     align-items: start;
-  }
-  .step-lists {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 1rem;
-    margin-top: 0.75rem;
   }
   .picture {
     margin: 0;
@@ -409,7 +391,6 @@
   .placeholder {
     display: block;
     width: 100%;
-    aspect-ratio: 16 / 10;
   }
   .placeholder {
     background: repeating-linear-gradient(
@@ -443,8 +424,7 @@
     pointer-events: none;
   }
   @media (max-width: 760px) {
-    .step-top,
-    .step-lists {
+    .step-body {
       grid-template-columns: 1fr;
     }
   }
@@ -519,55 +499,29 @@
       margin-bottom: 0.03in;
     }
 
-    /* Each step is one grid: the title on top, the picture with the plan and
-       the step's parts beside it, and what to put down across the full width
-       underneath. The page sizes come from the @page rule in the head (US
-       Letter, 0.4 in margins); the first step of each page starts a page. */
+    /* Each step: the title on top, then the step's parts in a column on the
+       left and the picture beside them. The page sizes come from the @page
+       rule in the head (US Letter, 0.4 in margins); the first step of each
+       page starts a page. */
     .print-step {
-      display: grid;
-      grid-template-areas:
-        'title title'
-        'pic plan'
-        'pic parts'
-        'add add';
-      grid-template-rows: auto auto 1fr auto;
-      align-content: start;
-      gap: 0.1in 0.25in;
-      box-sizing: border-box;
       margin: 0 !important;
       break-inside: avoid;
     }
     .print-step.page-start {
       break-before: page;
     }
-    /* A list margin at the bottom of a full page would push a blank page. */
-    .print-step ul {
-      margin-bottom: 0;
-    }
-    .step-top,
-    .step-lists {
-      display: contents;
-    }
     .print-step h2 {
-      grid-area: title;
-      margin: 0;
+      margin: 0 0 0.1in;
       padding: 0;
       border: 0;
       font-size: 15pt;
     }
-    .picture {
-      grid-area: pic;
-      align-self: start;
+    .step-body {
+      gap: 0.2in;
     }
-    .plan {
-      grid-area: plan;
-      align-self: start;
-    }
-    .plan :global(svg) {
-      width: 100%;
-    }
-    .parts-box {
-      grid-area: parts;
+    /* A list margin at the bottom of a full page would push a blank page. */
+    .print-step ul {
+      margin-bottom: 0;
     }
     .picture img {
       print-color-adjust: exact;
@@ -575,12 +529,8 @@
     }
 
     /* One step per landscape page: 10.2 x 7.7 in to print on. */
-    .one-up .print-step {
-      grid-template-columns: 7in minmax(0, 1fr);
-      font-size: 11pt;
-    }
-    .one-up .plan :global(svg) {
-      max-height: 2in;
+    .one-up .step-body {
+      grid-template-columns: 2.2in 7.8in;
     }
     .one-up .print-step h2 {
       font-size: 18pt;
@@ -589,15 +539,28 @@
       font-size: 11pt;
     }
     .one-up .step-parts {
-      columns: 2;
-      column-gap: 0.15in;
       font-size: 10pt;
+    }
+    .one-up .part-icon {
+      width: 0.5in;
+      height: 0.5in;
+    }
+    .one-up .many {
+      font-size: 9pt;
+    }
+    .one-up .many .part-icon {
+      width: 0.34in;
+      height: 0.34in;
+    }
+    .one-up .many li {
+      padding: 0;
     }
 
     /* Two steps per portrait page: 7.7 x 10.2 in, so 5 in for each step. */
+    .two-up .step-body {
+      grid-template-columns: 1.7in 5.8in;
+    }
     .two-up .print-step {
-      grid-template-columns: 4.4in minmax(0, 1fr);
-      gap: 0.08in 0.2in;
       font-size: 9pt;
     }
     .two-up .print-step:not(.page-start) {
@@ -605,16 +568,22 @@
       padding-top: 0.15in;
       border-top: 1px dashed #888;
     }
-    .two-up .plan :global(svg) {
-      max-height: 1.25in;
+    .two-up .part-icon {
+      width: 0.34in;
+      height: 0.34in;
     }
     .two-up .step-parts {
-      columns: 2;
-      column-gap: 0.15in;
       font-size: 8pt;
     }
     .two-up .print-step li {
-      padding: 0.01in 0;
+      padding: 0;
+    }
+    .two-up .many {
+      font-size: 7.5pt;
+    }
+    .two-up .many .part-icon {
+      width: 0.24in;
+      height: 0.24in;
     }
   }
 </style>

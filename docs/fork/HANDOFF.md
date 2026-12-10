@@ -29,6 +29,7 @@ All work is on the branch `ander-print-and-generator` (pushed to `origin`, not y
 
 - Print pages for saved courses (`/course/<code>/print`) and generated ones (`/generate/print?p=...&s=<n>`), sharing `PrintSheet.svelte`.
 - Settings kept in the address: pieces per step `per=3..12` (default 8), steps per page `pp=1` (landscape) or `pp=2` (portrait), laid out for US Letter. Up to 12 pieces per step fit both layouts; more spill over on busy courses.
+- Each printed step: the title, the step's parts (picture and count) in a column on the left as in the manuals, and the picture beside them, drawn in the shape of that space. Steps with more than 8 kinds of part get a compact list. The original top-down plan view was dropped from the printout (it is still on the course pages).
 - Steps (`src/lib/scene/steps.ts`): base plates, then **every column on the plates at once** with stacker badges, then pieces level by level. Each step's parts list carries a picture key (`PartCount.icon`).
 - **New renderer for the pictures**, `src/lib/manual/`:
   - `style.ts`: colours matched to the sets and the manuals.
