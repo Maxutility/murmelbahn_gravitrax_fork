@@ -92,8 +92,15 @@ export interface BuildStep {
   parts: PartCount[];
 }
 
-/** Most pieces placed in one step, so a step fits in one look at the table. */
-export const STEP_SIZE = 8;
+/**
+ * Most different kinds of piece in one step, growing with the pieces per
+ * step: finding each kind in the box is what makes a step hard, so small
+ * steps stay simple and big ones may mix a little more. 3 kinds for up to 4
+ * pieces, 6 for the default 8, at most 7.
+ */
+export function maxKinds(stepSize: number): number {
+  return Math.max(2, Math.min(7, Math.round(stepSize * 0.6) + 1));
+}
 
 /**
  * Choices offered for pieces per step on the printed instructions. Up to 12
@@ -102,10 +109,20 @@ export const STEP_SIZE = 8;
  */
 export const STEP_SIZES = [3, 4, 5, 6, 8, 10, 12];
 
-/** A pieces-per-step value from a link, or the default when it is not one. */
-export function parseStepSize(value: string | null): number {
+/** A pieces-per-step value from a link, or null for the automatic choice. */
+export function parseStepSize(value: string | null): number | null {
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : STEP_SIZE;
+  return value && Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+}
+
+/**
+ * Pieces per step chosen from the size of the course, balancing small steps
+ * against a long list of them: about 4 plus one for every 20 tiles, from 4
+ * to 12. A small course gets small steps, a big one bigger steps, so neither
+ * runs to dozens of steps nor crams a step.
+ */
+export function autoStepSize(scene: Scene): number {
+  return Math.max(4, Math.min(12, Math.round(4 + scene.tiles.length / 20)));
 }
 
 function stackerParts(heights: number[], parts: Tally, lang: Lang) {
@@ -139,7 +156,7 @@ function split(height: number): { large: number; small: number } {
 export function buildSteps(
   scene: Scene,
   lang: Lang = 'en',
-  stepSize: number = STEP_SIZE
+  stepSize: number = autoStepSize(scene)
 ): BuildStep[] {
   const size = Math.max(1, Math.floor(stepSize));
   const m = t(lang).steps;
@@ -294,8 +311,17 @@ export function buildSteps(
     count = 0;
   };
 
+  // Kinds of tile in the current step: a step that would need more than
+  // maxKinds different pieces is split, so its parts list stays short.
+  const kindLimit = maxKinds(size);
+  const kinds = new Set<string>();
   for (const item of items) {
-    if (count >= size) flush();
+    const kind = item.kind === 'tile' ? scene.tiles[item.index].kind : null;
+    if (count >= size || (kind && !kinds.has(kind) && kinds.size >= kindLimit)) {
+      flush();
+      kinds.clear();
+    }
+    if (kind) kinds.add(kind);
     if (item.kind === 'tile') {
       current.tiles.push(item.index);
       const t = scene.tiles[item.index];

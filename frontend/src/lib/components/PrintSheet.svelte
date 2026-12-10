@@ -5,7 +5,7 @@
   import { t } from '$lib/i18n/messages';
   import type { Lang } from '$lib/i18n/lang';
   import type { BomSection } from '$lib/bom';
-  import { STEP_SIZES, buildSteps, parseStepSize } from '$lib/scene/steps';
+  import { STEP_SIZES, autoStepSize, buildSteps, parseStepSize } from '$lib/scene/steps';
   import type { SceneResponse } from '$lib/scene/types';
 
   interface Spec {
@@ -34,15 +34,20 @@
   const m = $derived(t(lang));
 
   // Pieces per step. Read from the link so a chosen grouping can be bookmarked.
+  // Null is the automatic choice, from the size of the course.
   let stepSize = $state(parseStepSize(page.url.searchParams.get('per')));
+  const autoSize = $derived(scene ? autoStepSize(scene.scene) : 8);
   const sizes = $derived(
-    STEP_SIZES.includes(stepSize) ? STEP_SIZES : [...STEP_SIZES, stepSize].sort((a, b) => a - b)
+    stepSize === null || STEP_SIZES.includes(stepSize)
+      ? STEP_SIZES
+      : [...STEP_SIZES, stepSize].sort((a, b) => a - b)
   );
-  const steps = $derived(scene ? buildSteps(scene.scene, lang, stepSize) : []);
+  const steps = $derived(scene ? buildSteps(scene.scene, lang, stepSize ?? autoSize) : []);
 
   // Steps per printed page: one on a landscape page with a big picture, or
   // two on a portrait page. The layout is measured for US Letter paper.
-  let perPage = $state(page.url.searchParams.get('pp') === '2' ? 2 : 1);
+  // Two per page by default: it saves paper, and the pictures stay clear.
+  let perPage = $state(page.url.searchParams.get('pp') === '1' ? 1 : 2);
   // Inline <style> because @page cannot be switched by a class.
   const pageRule = $derived(
     `<style>@page { size: letter ${perPage === 1 ? 'landscape' : 'portrait'}; margin: 0.4in; }</style>`
@@ -122,14 +127,16 @@
   });
 
   /** Keeps a print setting in the address, so the link brings it back. */
-  function remember(name: string, value: number) {
+  function remember(name: string, value: number | null) {
     const url = new URL(page.url);
-    url.searchParams.set(name, String(value));
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, String(value));
     replaceState(url, {});
   }
 
   function changeStepSize(event: Event) {
-    stepSize = Number((event.currentTarget as HTMLSelectElement).value);
+    const n = Number((event.currentTarget as HTMLSelectElement).value);
+    stepSize = n || null;
     remember('per', stepSize);
   }
 
@@ -179,7 +186,8 @@
     {#if scene}
       <label class="per-step">
         {m.print.perStep}
-        <select value={stepSize} onchange={changeStepSize}>
+        <select value={stepSize ?? 0} onchange={changeStepSize}>
+          <option value={0}>{m.print.auto(autoSize)}</option>
           {#each sizes as n (n)}
             <option value={n}>{m.print.upTo(n)}</option>
           {/each}

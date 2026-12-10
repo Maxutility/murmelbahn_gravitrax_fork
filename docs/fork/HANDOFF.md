@@ -28,7 +28,8 @@ All work is on the branch `ander-print-and-generator` (pushed to `origin`, not y
 ### Printed instructions (done)
 
 - Print pages for saved courses (`/course/<code>/print`) and generated ones (`/generate/print?p=...&s=<n>`), sharing `PrintSheet.svelte`.
-- Settings kept in the address: pieces per step `per=3..12` (default 8), steps per page `pp=1` (landscape) or `pp=2` (portrait), laid out for US Letter. Up to 12 pieces per step fit both layouts; more spill over on busy courses.
+- Settings kept in the address: pieces per step `per=3..12`, or automatic when absent (the default: `autoStepSize` in `steps.ts`, about 4 plus one per 20 tiles, 4 to 12, so small courses get small steps and big ones don't run to dozens of steps), steps per page `pp=2` (portrait, the default: saves paper) or `pp=1` (landscape, bigger pictures for big courses), laid out for US Letter. Up to 12 pieces per step fit both layouts; more spill over on busy courses.
+- A step also ends once it holds too many different kinds of piece (`maxKinds` in `steps.ts`: 3 for small steps, 6 at 8 pieces, at most 7), so its parts list stays short: more steps rather than crowded ones. Examples: Ander's Power course comes out at 8 steps on 5 portrait pages, the 298-piece `GDZJZA3J3T` at 18 steps on 10.
 - Each printed step: the title, the step's parts (picture and count) in a column on the left as in the manuals, and the picture beside them, drawn in the shape of that space. Steps with more than 8 kinds of part get a compact list. The original top-down plan view was dropped from the printout (it is still on the course pages).
 - Steps (`src/lib/scene/steps.ts`): base plates, then **every column on the plates at once** with stacker badges, then pieces level by level. Each step's parts list carries a picture key (`PartCount.icon`).
 - **New renderer for the pictures**, `src/lib/manual/`:
