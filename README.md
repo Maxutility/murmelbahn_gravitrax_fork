@@ -3,6 +3,15 @@
 **NOTE**: This app is in no way affiliated with Ravensburger, it is not an official app.
 Please do not contact Ravensburger if you have issues. Open an issue or discussion in this repository instead.
 
+## About this fork
+
+This is a personal fork, run locally on Windows, that adds printable building instructions drawn in the style of the GraviTrax manuals (for saved and generated courses, on US Letter) and is working towards a generator that makes clever use of the Power pieces.
+See [docs/fork/HANDOFF.md](docs/fork/HANDOFF.md) for its state and plans.
+
+To run it on Windows without Docker: install Rust (`winget install Rustlang.Rustup`), PostgreSQL and Node 22 or newer; create a `murmelbahn` database with the `courses` table given in the handoff; put the database password in `.envrc` as `PGPASSWORD_SUPERUSER=...`; then run `powershell -ExecutionPolicy Bypass -File dev.ps1` and open http://localhost:5173.
+
+## Upstream
+
 This app can be used to download Gravitrax courses and see information about them, if you know the codes used in the app.
 It is a web application, currently deployed at: https://murmelbahn.fly.dev
 

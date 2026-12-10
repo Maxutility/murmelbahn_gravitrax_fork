@@ -3,5 +3,6 @@
 
 lib/tests/test-data
 
-# Ravensburger manuals and other reference material: copyrighted, kept local only
-docs/manuals/
+# Ravensburger manuals are copyrighted: the PDFs stay local. Their inventory
+# (docs/manuals/README.txt) is tracked.
+docs/manuals/**/*.pdf

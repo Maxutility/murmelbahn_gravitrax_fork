@@ -1,0 +1,92 @@
+# Fork handoff
+
+State of this fork as of 2026-12-09, for whoever picks it up next (a person or a new Claude session).
+
+## Why this fork exists
+
+A personal fork of [Murmelbahn](https://github.com/lfrancke/murmelbahn), run locally on a Windows PC for Ander, who builds GraviTrax courses from printouts.
+He owns the **Power Starter Set XXL** (`data/sets/power_starter_xxl.json`) and worked through the courses in its manual quickly.
+The goals:
+
+1. **Printed instructions as clear as the official manuals**, with pieces that look like the real ones.
+2. **A long list of interesting courses** he can build: a generator that uses the Power pieces as cleverly as the official courses do, with enough variety that courses don't feel the same.
+3. Later, **more sets**: as Ander gets new sets, the renderer and generator should support them.
+
+## Where things stand
+
+All work is on the branch `ander-print-and-generator` (pushed to `origin`, not yet merged into `main`).
+
+### Running locally (Windows, no Docker)
+
+- Rust (rustup, stable), PostgreSQL 18 (Windows service, starts with the PC), Node 24.
+- Database `murmelbahn` with one table, created by hand (the repo has no migrations):
+  `CREATE TABLE courses (code text PRIMARY KEY, serialized_bytes bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());`
+- The superuser password is in `.envrc` (git-ignored) as `PGPASSWORD_SUPERUSER=...`.
+- `powershell -ExecutionPolicy Bypass -File dev.ps1` starts the API (:8080) and the dev server (:5173).
+- The local database starts empty and fills as course codes are looked up (fetched from Ravensburger's API).
+
+### Printed instructions (done)
+
+- Print pages for saved courses (`/course/<code>/print`) and generated ones (`/generate/print?p=...&s=<n>`), sharing `PrintSheet.svelte`.
+- Settings kept in the address: pieces per step `per=3..12` (default 8), steps per page `pp=1` (landscape) or `pp=2` (portrait), laid out for US Letter. Up to 12 pieces per step fit both layouts; more spill over on busy courses.
+- Steps (`src/lib/scene/steps.ts`): base plates, then **every column on the plates at once** with stacker badges, then pieces level by level. Each step's parts list carries a picture key (`PartCount.icon`).
+- **New renderer for the pictures**, `src/lib/manual/`:
+  - `style.ts`: colours matched to the sets and the manuals.
+  - `pieces.ts`: piece models. Tiles are white hex blocks whose top is a height map with rounded channels along every marble path (from `scene.grooves` and `scene.exits`); special shapes for the Power pieces; stackers, plates, clear layers, rails.
+  - `stage.ts`: cel shading (3 tones) plus outlines from a second drawing of depth, surface direction and part id; channel rims get lines through vertex colours. Fixed orthographic front view, framed on the pieces. Earlier steps paler. An occlusion check draws whatever hides more than a sliver of a new piece see-through. Only the columns step has badges. Part pictures come from the same stage.
+- The interactive 3D view on course pages still uses the **old** models (`src/lib/scene/render.ts`).
+
+## Decisions and preferences
+
+- **Clarity first, then looking like the manual.** White pieces, cel shading, crisp dark outlines, grey large / dark small stackers, lime green Power parts, grey plates with white and green hex cells.
+- **No number badges on pieces.** The paler earlier steps show what is new; the parts list with pictures says what to take. Only stacker columns get badges. The numbered "Put down" list was removed and can come back if Ander needs it.
+- **Nothing important hidden.** New pieces must be visible; the renderer makes blockers see-through rather than move the camera.
+- **Generator first, skill later.** The user is open to improving the generator, or to Claude using a course-design skill plus a validate-and-fix engine. Pick whichever gives the most varied, reliably buildable courses, and say why.
+- **Variety through themes.** For a given set of boxes, a course should make clever use of a couple of standout components rather than a random mix.
+- **Commit and push as you go**, on a branch, not `main`.
+- **Manuals stay local.** PDFs in `docs/manuals/` are git-ignored (copyrighted); `docs/manuals/README.txt` (the inventory with download URLs) is tracked.
+
+## Findings worth knowing
+
+- **Generator and Power pieces** (tested with Ander's set):
+  - The Trigger, Queue and Finish Trigger are rejected outright ("cannot place this piece yet").
+  - No course can include both the Elevator and the Lever (0 complete layouts).
+  - The Lever and Elevator are modelled as lifts that work on their own (`lib/src/generate/build.rs`), and nothing sets `power_signal_mode` (`build.rs`, `placement.rs`). In the real set the Lever waits for a colour signal from a Trigger, the Finish Trigger or the remote (manual pp. 6–14), so generated Lever courses only work with the remote.
+- **Public course corpus.** The live site's index (`https://murmelbahn.fly.dev/api/courses/index`) has 914 courses, 240 of them with Power pieces: good examples of how people use triggers and levers. Only one fits Ander's set as it is, but 88 are within three parts, and 69 of those only lack the classic Starter, which his Dome Starter might replace.
+- **Official course codes** for the set's courses A–F couldn't be found online.
+- **Windows quirks:** see `CLAUDE.md`.
+
+## To-do
+
+In rough priority order.
+
+1. **Power-aware generator**
+   - Model colour signals in the simulator (`lib/src/generate/flow.rs`): Triggers and the Finish Trigger send a colour, and the Lever, Elevator, Dome Starter, Dropdown Switch and Queue react to their colour.
+   - Make the Trigger, Queue and Finish Trigger placeable; fix Elevator plus Lever.
+   - Patterns like the manual's courses: a trigger fires a lever; the finish releases the next marble from the dome (the course runs by itself); a trigger flips a dropdown switch so each marble takes a different route.
+   - Write the colour settings into the `.course` file and into the scene for the instructions.
+   - **Themes for variety:** pick a couple of standout pieces per course and build around them.
+   - Decide generator improvements versus a design skill plus validate-and-fix engine (see Decisions).
+2. **Instructions**
+   - Show Power colour settings, the marbles to load, and close-up callouts on the last picture, as the manual does.
+   - Check the per-step zoom on very big courses (wider than ~110 world units).
+   - Pictures in the overall parts list on the first page.
+   - Switch the interactive 3D view to the new models.
+   - Detailed models for pieces outside Ander's set (Loop, Hammer, Cannon, Spinner, Volcano, Zipline, walls, SkyTrax and so on); they currently fall back to plain shapes.
+3. **A course library for Ander now:** saved courses that fit his set, including ones that only need the Dome Starter in place of the classic Starter.
+4. **More sets** in the renderer and generator, focusing first on the sets we recommend Ander gets next. Recommend them together with the user, judged by what they add to the Power Starter Set XXL. Candidates to discuss (data in `data/sets/`, several manuals in `docs/manuals/`):
+   - Power expansions: `power_ext_interaction` (POWER Interaction, manual 26188), `power_action_trigger`, `power_action_switchtrigger`, `power_action_lever`, `power_action_elevator`, `power_action_starterfinish`, `power_action_controller`.
+   - Other Power starters: `power_starter_switch`, `power_starter_launch`.
+   - Classic expansions for more track, height and variety: Trax, Building, Bridges, Lift, Tunnels, Twirl (manuals in `docs/manuals/Expansions/`).
+   For each new set: models for its pieces, generator placement and simulation, and checks with the set's own manual.
+5. **Course-design skill** for special requests ("use the elevator twice, four levels high"), on top of the generator and simulator.
+6. **Housekeeping**
+   - Merge `ander-print-and-generator` into `main` when the user is happy.
+   - `docs/manuals/Gravitrax Power Starter Set XXL User Manual (664401).pdf` is an exact duplicate of `docs/manuals/Starter_Sets/POWER_Starter_Set_XXL_27014.pdf`.
+   - Dev mode logs a harmless 404 for `/favicon.ico`.
+
+## How to check work
+
+- `cd frontend`, then: `npm run check`, `npx eslint .`, `npm run test:unit -- --run`, `npm run build`, then `npm run e2e` with `CHROME_PATH` set (64 browser tests, including PDF page counts for both layouts). Run them one after another, not at the same time: the unit tests fail spuriously while a build is rewriting `.svelte-kit`.
+- **Look at the pictures.** `node scripts/snap-print.mjs "<print URL>" <folder> [steps]` saves each step picture, each printed section and the PDF, and reports the page count. Good test courses: the generated course in the e2e fixtures, `GDZJZA3J3T` (298 pieces, 20 steps), and a generated Power course from `power_starter_xxl` with the Elevator required.
+- The Rust side: `cargo test --workspace` (from the repo root; uses `~/.cargo/bin/cargo` on this PC).
