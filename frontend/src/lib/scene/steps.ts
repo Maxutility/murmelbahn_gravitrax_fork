@@ -38,12 +38,27 @@ export interface Placement {
   stack: string;
 }
 
+/**
+ * A stacker column put up on its own, before the piece that goes on it, with
+ * how many large and small stackers it takes.
+ */
+export interface Stack {
+  /** Tile index whose column this is, or `-1 - pillar index` for a pillar. */
+  tile: number;
+  large: number;
+  small: number;
+}
+
 /** Pieces added in one build step, by index into the scene's lists. */
 export interface BuildStep {
   title: string;
   placements: Placement[];
+  /** Columns put up on their own in this step, shown with their stacker counts. */
+  stacks: Stack[];
   layers: number[];
   tiles: number[];
+  /** Tiles whose stacker column is put up in this step. */
+  columns: number[];
   pillars: number[];
   walls: number[];
   rails: number[];
@@ -82,12 +97,20 @@ function sorted(parts: Map<string, number>) {
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
+/** Large and small stackers in a column `height` small stackers tall. */
+function split(height: number): { large: number; small: number } {
+  return { large: Math.floor(height / 2), small: height % 2 };
+}
+
 /**
- * Splits a course into build steps from the bottom up. Base plates come
- * first. Then tiles go in order of height, each with the stacker column
- * under it, at most a handful per step. A clear layer comes in the step
- * with the pillars that carry it, a wall once its first tower stands, and
- * a rail as soon as the tiles at both of its ends are placed.
+ * Splits a course into build steps from the bottom up, the way GraviTrax
+ * manuals do. Base plates come first. Then every stacker column that stands
+ * on the plates goes up, pillars too, each labelled with its stackers (a
+ * column is quick to stack, so these steps take twice the pieces). Then
+ * tiles go in order of height, at most a handful per step; a tile on a clear
+ * layer or a balcony brings the column under it along. A clear layer comes
+ * in the step with the pillars that carry it, a wall once its first tower
+ * stands, and a rail as soon as the tiles at both of its ends are placed.
  *
  * `stepSize` is the most pieces put down in one step. Changing it regroups
  * the same building order into more or fewer steps; the course stays the same.
@@ -109,7 +132,9 @@ export function buildSteps(
     title,
     layers: [],
     placements: [],
+    stacks: [],
     tiles: [],
+    columns: [],
     pillars: [],
     walls: [],
     rails: [],
@@ -126,11 +151,50 @@ export function buildSteps(
     steps.push(first);
   }
 
+  // Columns standing on the plates, then pillars, in rows across the board
+  // so each step's columns are near each other.
+  const plateIds = new Set(plates.map(({ l }) => l.id));
+  const plateTop = Math.max(0, ...plates.map(({ l }) => l.upper));
+  const columnDone = new Set<number>();
+  const pillarDone = new Set<number>();
+  const standing = [
+    ...scene.tiles
+      .map((t, i) => ({ tile: i, cell: t.cell, height: t.stackers, on: plateIds.has(t.holder) }))
+      .filter((c) => c.on && c.height > 0 && !isTower(scene.tiles[c.tile].kind)),
+    ...scene.pillars
+      .map((p, i) => ({
+        tile: -1 - i,
+        cell: p.cell,
+        height: p.upper - p.lower,
+        on: p.lower <= plateTop
+      }))
+      .filter((c) => c.on && c.height > 0)
+  ].sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
+  for (let k = 0; k < standing.length; k += size * 2) {
+    const step = empty(m.columnsTitle);
+    const parts = new Map<string, number>();
+    for (const c of standing.slice(k, k + size * 2)) {
+      step.stacks.push({ tile: c.tile, ...split(c.height) });
+      if (c.tile >= 0) {
+        step.columns.push(c.tile);
+        columnDone.add(c.tile);
+      } else {
+        step.pillars.push(-1 - c.tile);
+        pillarDone.add(-1 - c.tile);
+      }
+      stackerParts([c.height], parts, lang);
+    }
+    step.parts = sorted(parts);
+    steps.push(step);
+  }
+
   // Everything above the plates, in the order a builder reaches its height.
   type Item = { kind: 'tile' | 'layer' | 'pillar' | 'wall'; index: number; level: number };
   const items: Item[] = [
     ...scene.tiles.map((t, index) => ({ kind: 'tile' as const, index, level: t.level })),
-    ...scene.pillars.map((p, index) => ({ kind: 'pillar' as const, index, level: p.upper - 0.5 })),
+    ...scene.pillars
+      .map((p, index) => ({ kind: 'pillar' as const, index, level: p.upper - 0.5 }))
+      .filter((p) => !pillarDone.has(p.index)),
     ...scene.walls.map((w, index) => ({ kind: 'wall' as const, index, level: w.base })),
     ...scene.layers
       .map((l, index) => ({ l, index }))
@@ -153,7 +217,11 @@ export function buildSteps(
         const label = isTower(t.kind) ? m.stackerTower : pieceLabel(t.kind, lang);
         parts.set(label, (parts.get(label) ?? 0) + 1);
       }
-      columns.push(t.stackers);
+      // A column put up in an earlier step is already standing.
+      if (!columnDone.has(i)) {
+        columns.push(t.stackers);
+        if (t.stackers > 0) current.columns.push(i);
+      }
     }
     for (const i of current.pillars) columns.push(scene.pillars[i].upper - scene.pillars[i].lower);
     stackerParts(columns, parts, lang);

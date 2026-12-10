@@ -190,6 +190,7 @@ const en = {
   },
   steps: {
     platesTitle: 'Lay out the base plates',
+    columnsTitle: 'Stack the columns',
     layerTitle: 'Clear layer on its pillars',
     upTo: (n: number) => `Up to ${n} ${plural(n, 'stacker', 'stackers')} high`,
     ground: 'On the base plates',
@@ -673,6 +674,7 @@ const de: Messages = {
   },
   steps: {
     platesTitle: 'Grundplatten auslegen',
+    columnsTitle: 'Höhensteine stapeln',
     layerTitle: 'Transparente Ebene auf ihre Säulen setzen',
     upTo: (n) => `Bis zu ${n} ${plural(n, 'Höhenstein', 'Höhensteine')} hoch`,
     ground: 'Auf den Grundplatten',

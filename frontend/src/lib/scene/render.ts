@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   CELL_RADIUS,
+  EXIT_DISTANCE,
   MARBLE_RADIUS,
   SMALL_STACKER,
   TOWER_STACKERS,
@@ -28,7 +29,6 @@ const TILE_RADIUS = CELL_RADIUS * 0.94;
 const MARBLE_SPEED = 10;
 /** Distance between one marble arriving and the next leaving the same start. */
 const MARBLE_GAP = 6;
-const GROOVE_WIDTH = 0.62;
 
 function hexPrism(radius: number, height: number): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(radius, radius, height, 6, 1);
@@ -119,6 +119,21 @@ function ribbon(points: Vec3[], width: number, offset = 0): THREE.BufferGeometry
   g.setIndex(indices);
   g.computeVertexNormals();
   return g;
+}
+
+/** Shortest distance on the ground plane from (x, z) to a polyline. */
+function distanceToPath(x: number, z: number, path: Vec3[]): number {
+  let best = Infinity;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const [ax, , az] = path[i];
+    const [bx, , bz] = path[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+  }
+  return best;
 }
 
 function curvePoints(a: Vec3, c: Vec3, b: Vec3, steps = 10): Vec3[] {
@@ -242,6 +257,8 @@ export interface Built {
 export interface PieceFilter {
   layers: Set<number>;
   tiles: Set<number>;
+  /** Tiles whose stacker column to build; the same as `tiles` when absent. */
+  columns?: Set<number>;
   pillars: Set<number>;
   walls: Set<number>;
   rails: Set<number>;
@@ -263,7 +280,6 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   );
   const used = new Set(scene.tiles.map((t) => t.holder));
   const plateMat = mats.standard(mats.c.plate, { roughness: 0.85 });
-  const slotMat = mats.standard(mats.c.plateSlot, { roughness: 0.9 });
   const fadedPlate = mats.standard(mats.c.plate, {
     roughness: 0.85,
     transparent: true,
@@ -280,7 +296,11 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
     opacity: 0.7
   });
   const sheet = hexPrism(CELL_RADIUS * 1.001, SMALL_STACKER);
-  const slot = flatRing(CELL_RADIUS * 0.84, CELL_RADIUS * 0.78, 0.02);
+  // Raised hexagonal sockets, about one in five of them green, as on the
+  // real plates.
+  const socket = hexRing(CELL_RADIUS * 0.86, CELL_RADIUS * 0.7, 0.06);
+  const socketMat = mats.standard(mats.c.socket, { roughness: 0.6 });
+  const accentMat = mats.standard(mats.c.socketAccent, { roughness: 0.6 });
   const half = halfHexPrism(CELL_RADIUS * 1.001, SMALL_STACKER);
   for (const [li, layer] of scene.layers.entries()) {
     if (only && !only.layers.has(li)) continue;
@@ -292,7 +312,12 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
       for (const c of cells) {
         const [x, z] = pos(c);
         batch.add(sheet, empty ? fadedPlate : plateMat, at(x, y, z), false);
-        if (!empty) batch.add(slot, slotMat, at(x, y + SMALL_STACKER, z), false);
+        if (!empty) {
+          const q = layer.cell[0] + c[0];
+          const r = layer.cell[1] + c[1];
+          const green = (((q - r) % 5) + 5) % 5 === 0 && q % 2 === 0;
+          batch.add(socket, green ? accentMat : socketMat, at(x, y + SMALL_STACKER, z), false);
+        }
       }
       for (const c of halves) {
         const [x, z] = pos(c);
@@ -313,24 +338,31 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   }
 
   // Stacker columns under tiles and as pillars.
-  const stackerMat = mats.standard(mats.c.stacker, {
-    roughness: 0.35,
-    transparent: true,
-    opacity: 0.85
-  });
-  // One prism per column, with a line where two stackers meet: big courses
-  // have ten thousand stackers, and a prism each cost most of the triangles.
+  const largeMat = mats.standard(mats.c.stackerLarge, { roughness: 0.45 });
+  const smallMat = mats.standard(mats.c.stackerSmall, { roughness: 0.45 });
+  // One prism for a column's large stackers with a line where two meet, and
+  // the small stacker, if any, dark on top: big courses have ten thousand
+  // stackers, and a prism each cost most of the triangles.
   const column = (cell: [number, number], from: number, to: number) => {
     const [x, z] = cellCentre(cell);
-    const height = levelHeight(to - from) - 0.04;
-    batch.add(hexPrism(1.15, height), stackerMat, at(x, levelHeight(from), z));
-    const seams: number[] = [];
-    let h = from + ((to - from) % 2 === 1 ? 1 : 2);
-    for (; h < to; h += 2) seams.push(levelHeight(h));
-    if (seams.length) batch.seams(x, z, 1.16, seams);
+    const small = (to - from) % 2;
+    const largeTop = to - small;
+    if (largeTop > from) {
+      const height = levelHeight(largeTop - from) - 0.03;
+      const geo = hexPrism(1.2, height);
+      batch.add(geo, largeMat, at(x, levelHeight(from), z));
+      const seams: number[] = [];
+      for (let h = from + 2; h < largeTop; h += 2) seams.push(levelHeight(h));
+      if (seams.length) batch.seams(x, z, 1.21, seams);
+      batch.seams(x, z, 1.21, [levelHeight(from) + 0.01, levelHeight(largeTop) - 0.03]);
+    }
+    if (small) {
+      batch.add(hexPrism(1.2, SMALL_STACKER - 0.03), smallMat, at(x, levelHeight(largeTop), z));
+      batch.seams(x, z, 1.21, [levelHeight(to) - 0.03]);
+    }
   };
   scene.tiles.forEach((t, i) => {
-    if (t.stackers > 0 && (!only || only.tiles.has(i)))
+    if (t.stackers > 0 && (!only || (only.columns ?? only.tiles).has(i)))
       column(t.cell, t.level - t.stackers, t.level);
   });
   scene.pillars.forEach((p, i) => {
@@ -433,20 +465,38 @@ export function buildCourse(scene: Scene, mats: Materials, only?: PieceFilter): 
   return { group, pick };
 }
 
-/** Adds a tile and returns its height above its underside, in world units. */
+/** Power pieces: white housings with lime green parts, as in the sets. */
+export function isPower(kind: string): boolean {
+  return /^(DomeStarter|Lever|Elevator|Trigger|DropdownSwitch|FinishTrigger|FinishArena|Queue|Controller)/.test(
+    kind
+  );
+}
+
+/** Width of a marble channel, and how far the block stands above its floor. */
+const CHANNEL = 1.15;
+const WALL_RISE = 0.42;
+
+/**
+ * Adds a tile and returns its height above its underside, in world units.
+ * Drawn like the real pieces: a white hexagonal base, and along each marble
+ * path a raised white channel with walls on both sides. Where two paths
+ * cross, the walls stop so both channels stay open. Paths that end in the
+ * middle (starts, finishes, catches) run into a round bowl.
+ */
 function addTile(scene: Scene, tile: SceneTile, mats: Materials, batch: Batch): number {
   const [cx, cz] = cellCentre(tile.cell);
   const base = levelHeight(tile.level);
   const fam = family(tile.kind);
-  const colour = FAMILY_COLOURS[fam];
   const exits = scene.exits[tile.kind] ?? [];
+  const white = mats.standard(mats.c.piece, { roughness: 0.5, side: THREE.DoubleSide });
+  const power = isPower(tile.kind);
 
   if (isTower(tile.kind)) {
     const h = TOWER_STACKERS * SMALL_STACKER;
     const geo = hexPrism(TILE_RADIUS * 0.9, h);
-    const mat = mats.standard(mats.c.stacker, {
+    const mat = mats.standard(mats.c.stackerLarge, {
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.6,
       roughness: 0.25
     });
     batch.add(geo, mat, at(cx, base, cz));
@@ -454,60 +504,215 @@ function addTile(scene: Scene, tile: SceneTile, mats: Materials, batch: Batch): 
     return h;
   }
 
-  const low = exits.length ? Math.min(...exits.map((e) => e.height)) : 0.27;
+  const rolling = exits.filter((e) => e.height < 1);
+  const low = rolling.length ? Math.min(...rolling.map((e) => e.height)) : 0.27;
   const high = exits.length ? Math.max(...exits.map((e) => e.height)) : 0.27;
-  // Pieces whose only exits sit high up (the Transfer's bowl) keep a flat
-  // base; their raised part is drawn as a mechanism.
-  const top = low > 1 ? 0.32 : Math.max(0.32, low + 0.1);
-  const body = hexPrism(TILE_RADIUS, top);
-  const bodyColour = fam === 'holder' ? mats.c.balcony : mats.c.tile;
-  batch.add(body, mats.standard(bodyColour, { roughness: 0.6 }), at(cx, base, cz));
+  // A solid hexagonal block up to just above the marble's channel.
+  const slab = fam === 'holder' ? 0.3 : Math.min(low, 0.6) + WALL_RISE;
+  const body = hexPrism(TILE_RADIUS, slab);
+  batch.add(body, fam === 'holder' ? mats.standard(mats.c.balcony) : white, at(cx, base, cz));
   batch.edges(body, at(cx, base, cz));
-  if (fam !== 'holder') {
-    batch.add(
-      flatRing(TILE_RADIUS, TILE_RADIUS * 0.86, 0.025),
-      mats.standard(colour, { roughness: 0.45 }),
-      at(cx, base + top, cz)
-    );
-  }
+  if (fam === 'holder') return slab;
 
-  // Grooves: a dark channel between paired sides with a light lip on both
-  // edges, or spokes from each unpaired exit into a cup.
-  const y = base + top + 0.012;
-  const grooveMat = mats.standard(mats.c.groove, { roughness: 0.8, side: THREE.DoubleSide });
-  const lipMat = mats.standard(mats.c.lip, { roughness: 0.4, side: THREE.DoubleSide });
-  const groove = (pts: Vec3[]) => {
-    batch.add(ribbon(pts, GROOVE_WIDTH), grooveMat, undefined, false);
-    const lip = pts.map((p) => [p[0], p[1] + 0.004, p[2]] as Vec3);
-    batch.add(ribbon(lip, 0.07, GROOVE_WIDTH / 2), lipMat, undefined, false);
-    batch.add(ribbon(lip, 0.07, -GROOVE_WIDTH / 2), lipMat, undefined, false);
-  };
-  const paired = new Set<number>();
-  // A mixer's paths run from its top entrances down through the turning part,
-  // not across the tile, so only its low exits get grooves (as spokes).
+  // The channels, cut into the block's top: a grey band along each marble
+  // path with a dark line on both edges, out to the tile's rim. Paths that
+  // end in the middle (starts, finishes, catches) run into a round bowl.
+  const y = base + slab + 0.006;
+  const paths: Vec3[][] = [];
   const pairs = tile.kind.startsWith('Mixer') ? [] : (scene.grooves[tile.kind] ?? []);
+  const paired = new Set<number>();
   for (const [a, b] of pairs) {
     paired.add(a);
     paired.add(b);
     const pa = exitPoint(tile.cell, worldSide(a, tile.rotation), y);
     const pb = exitPoint(tile.cell, worldSide(b, tile.rotation), y);
-    groove(curvePoints(pa, [cx, y, cz], pb));
+    paths.push(
+      extendEnds(curvePoints(pa, [cx, y, cz], pb, 16), TILE_RADIUS - EXIT_DISTANCE - 0.05)
+    );
   }
-  const spokes = [...new Set(exits.filter((e) => e.height < 1).map((e) => e.side))].filter(
-    (s) => !paired.has(s)
-  );
-  for (const s of spokes)
-    groove([exitPoint(tile.cell, worldSide(s, tile.rotation), y), [cx, y, cz]]);
-  if (spokes.length > 0) {
-    const cup = new THREE.CircleGeometry(0.62, 24);
-    cup.rotateX(-Math.PI / 2);
-    batch.add(cup, grooveMat, at(cx, y + 0.003, cz), false);
+  const spokes = [...new Set(rolling.map((e) => e.side))].filter((s) => !paired.has(s));
+  const bowl = spokes.length > 0;
+  for (const s of spokes) {
+    const p = exitPoint(tile.cell, worldSide(s, tile.rotation), y);
+    paths.push(extendEnds([p, [cx, y, cz]], TILE_RADIUS - EXIT_DISTANCE - 0.05, false));
+  }
+  const floorMat = mats.standard(mats.c.channel, { roughness: 0.7, side: THREE.DoubleSide });
+  const lineMat = mats.standard(mats.c.edge, { roughness: 0.9, side: THREE.DoubleSide });
+  const half = CHANNEL / 2;
+  for (const path of paths) {
+    batch.add(ribbon(path, CHANNEL), floorMat, undefined, false);
+  }
+  // Edge lines go on top of every band, left out where they would cross
+  // another channel, so junctions read as open.
+  const line = (path: Vec3[], offset: number, others: Vec3[][]) => {
+    let run: Vec3[] = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const lifted = run.map((p) => [p[0], p[1] + 0.004, p[2]] as Vec3);
+        batch.add(ribbon(lifted, 0.1, offset), lineMat, undefined, false);
+      }
+      run = [];
+    };
+    path.forEach((p, i) => {
+      const q = path[Math.min(path.length - 1, i + 1)];
+      const r = path[Math.max(0, i - 1)];
+      const dx = q[0] - r[0];
+      const dz = q[2] - r[2];
+      const l = Math.hypot(dx, dz) || 1;
+      const x = p[0] + (-dz / l) * offset;
+      const z = p[2] + (dx / l) * offset;
+      const inside =
+        (bowl && Math.hypot(x - cx, z - cz) < 1.2) ||
+        others.some((o) => distanceToPath(x, z, o) < half - 0.02);
+      if (inside) flush();
+      else run.push(p);
+    });
+    flush();
+  };
+  paths.forEach((path, k) => {
+    const others = paths.filter((_, j) => j !== k);
+    line(path, half, others);
+    line(path, -half, others);
+  });
+  if (bowl) {
+    const cup = new THREE.CircleGeometry(1.2, 28).rotateX(-Math.PI / 2);
+    batch.add(cup, floorMat, at(cx, y + 0.002, cz), false);
+    batch.add(flatRing(1.27, 1.2, 0.008), lineMat, at(cx, y, cz), false);
   }
 
+  const top = slab;
+  const accent = power ? mats.c.power : mats.c.piece;
   const feature = tile.kind.startsWith('Zipline')
-    ? addZipline(scene, tile, base + top, colour, mats, batch)
-    : addMechanism(tile, exits, fam, cx, cz, base, top, high, colour, mats, batch);
+    ? addZipline(scene, tile, base + slab, accent, mats, batch)
+    : power
+      ? addPowerPiece(tile, cx, cz, base, low, high, mats, batch)
+      : addMechanism(tile, exits, fam, cx, cz, base, slab, high, mats.c.channel, mats, batch);
   return Math.max(top, feature - base);
+}
+
+/**
+ * Lengthens a path by `by` past its first point, and past its last one too
+ * when `both`, along the direction it runs there.
+ */
+function extendEnds(pts: Vec3[], by: number, both = true): Vec3[] {
+  const out = (p: Vec3, q: Vec3): Vec3 => {
+    const dx = p[0] - q[0];
+    const dz = p[2] - q[2];
+    const l = Math.hypot(dx, dz) || 1;
+    return [p[0] + (dx / l) * by, p[1], p[2] + (dz / l) * by];
+  };
+  const head = out(pts[0], pts[1]);
+  if (!both) return [head, ...pts];
+  const n = pts.length;
+  return [head, ...pts, out(pts[n - 1], pts[n - 2])];
+}
+
+/**
+ * The parts of a Power piece that stand above its channels: white housings
+ * with lime green parts. Returns the height of its top in world units.
+ */
+function addPowerPiece(
+  tile: SceneTile,
+  x: number,
+  z: number,
+  base: number,
+  low: number,
+  high: number,
+  mats: Materials,
+  batch: Batch
+): number {
+  const white = mats.standard(mats.c.piece, { roughness: 0.45, side: THREE.DoubleSide });
+  const green = mats.standard(mats.c.power, { roughness: 0.4, side: THREE.DoubleSide });
+  const glass = mats.standard(mats.c.power, {
+    roughness: 0.1,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide
+  });
+  const kind = tile.kind;
+  const y = base + low;
+  // Direction of local side 0, for pieces with a front.
+  const [fx, fz] = sideDirection(worldSide(0, tile.rotation));
+  const facing = new THREE.Matrix4().makeRotationY(-Math.atan2(fz, fx));
+  const put = (geo: THREE.BufferGeometry, m: THREE.Material, dx: number, dy: number, dz = 0) => {
+    const local = new THREE.Vector3(dx, 0, dz).applyMatrix4(facing);
+    const mm = at(x + local.x, y + dy, z + local.z).multiply(facing);
+    batch.add(geo, m, mm);
+    batch.edges(geo, mm);
+  };
+
+  if (kind === 'DomeStarter') {
+    // A round white base with a clear green dome full of marbles.
+    put(new THREE.CylinderGeometry(1.5, 1.6, 0.7, 28), white, 0, 0.35 + WALL_RISE);
+    const dome = new THREE.SphereGeometry(1.45, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    batch.add(dome, glass, at(x, y + WALL_RISE + 0.7, z));
+    const marble = mats.standard(0xcfd5d9, { roughness: 0.15, metalness: 0.5 });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      batch.add(
+        new THREE.SphereGeometry(MARBLE_RADIUS, 14, 10),
+        marble,
+        at(x + Math.cos(a) * 0.7, y + WALL_RISE + 1.1, z + Math.sin(a) * 0.7)
+      );
+    }
+    return y + WALL_RISE + 2.2;
+  }
+  if (kind === 'Elevator') {
+    // A tall white column with a green screw inside, up to its high exit.
+    const h = Math.max(base + high - y + 0.6, 4);
+    put(new THREE.CylinderGeometry(1.05, 1.15, h, 24), white, -0.3, h / 2);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const t = i / 80;
+      const a = t * Math.PI * 2 * 5;
+      pts.push(new THREE.Vector3(Math.cos(a) * 1.12, 0.3 + t * (h - 0.6), Math.sin(a) * 1.12));
+    }
+    const screw = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.09, 5);
+    batch.add(screw, green, at(x - fx * 0.3, y, z - fz * 0.3));
+    put(new THREE.CylinderGeometry(1.2, 1.2, 0.25, 24), green, -0.3, h);
+    return y + h + 0.25;
+  }
+  if (kind === 'Lever') {
+    // A white housing at the back with a green arm over the channel.
+    put(new THREE.BoxGeometry(1.1, 2.4, 1.6), white, -1.1, 1.2);
+    const arm = new THREE.BoxGeometry(2.0, 0.28, 0.7);
+    put(arm, green, 0.1, 1.5);
+    put(new THREE.CylinderGeometry(0.25, 0.25, 1.7, 12).rotateX(Math.PI / 2), green, -0.9, 1.5);
+    return y + 2.6;
+  }
+  if (kind === 'Trigger') {
+    // A green paddle sticking up out of the channel, and a small box with
+    // the light that sends the signal.
+    put(new THREE.BoxGeometry(0.18, 0.55, 0.9), green, 0, 0.3);
+    put(new THREE.BoxGeometry(0.8, 0.6, 0.8), white, 0, 0.3, 1.3);
+    put(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 12), green, 0, 0.65, 1.3);
+    return y + 0.9;
+  }
+  if (kind.startsWith('DropdownSwitch')) {
+    // A switch with a green flap that drops to change the way.
+    put(new THREE.BoxGeometry(0.9, 0.9, 0.9), white, -1.0, 0.45, 0.9);
+    put(new THREE.BoxGeometry(1.1, 0.14, 0.55), green, -0.2, WALL_RISE + 0.1, 0.3);
+    return y + 1.0;
+  }
+  if (kind === 'FinishTrigger' || kind === 'FinishArena') {
+    // The bowl gets a green centre that lights up when a marble arrives.
+    const disc = new THREE.CylinderGeometry(0.7, 0.7, 0.08, 24);
+    batch.add(disc, green, at(x, y + 0.04, z));
+    if (kind === 'FinishTrigger') {
+      put(new THREE.BoxGeometry(0.7, 0.8, 0.7), white, -1.6, 0.4);
+      put(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12), green, -1.6, 0.85);
+    }
+    return y + WALL_RISE + 0.9;
+  }
+  if (kind === 'Queue') {
+    // A row of waiting marbles behind a green gate.
+    const marble = mats.standard(0xcfd5d9, { roughness: 0.15, metalness: 0.5 });
+    for (let i = 0; i < 3; i++)
+      put(new THREE.SphereGeometry(MARBLE_RADIUS, 14, 10), marble, -1.2 + i * 0.9, MARBLE_RADIUS);
+    put(new THREE.BoxGeometry(0.15, 0.9, 1.3), green, 1.2, 0.45);
+    return y + 1.0;
+  }
+  return y + WALL_RISE;
 }
 
 /**
@@ -902,6 +1107,58 @@ function numberSprite(n: number, print = false): THREE.Sprite {
   return sprite;
 }
 
+/**
+ * A label for a stacker column: a grey hexagon with the number of large
+ * stackers and a dark one with the small stacker, side by side.
+ */
+function stackSprite(large: number, small: number, print: boolean, c: Palette): THREE.Sprite {
+  const hexes = [
+    ...(large ? [{ n: large, fill: c.stackerLarge, ink: '#15191c' }] : []),
+    ...(small ? [{ n: small, fill: c.stackerSmall, ink: '#ffffff' }] : [])
+  ];
+  const cell = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = cell * 2;
+  canvas.height = cell;
+  const ctx = canvas.getContext('2d')!;
+  const start = (2 - hexes.length) * (cell / 2);
+  hexes.forEach((h, i) => {
+    const cx = start + cell * i + cell / 2;
+    const cy = cell / 2;
+    const r = cell / 2 - 8;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (Math.PI / 3) * k;
+      const px = cx + r * Math.cos(a);
+      const py = cy + r * Math.sin(a);
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = `#${h.fill.toString(16).padStart(6, '0')}`;
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#15191c';
+    ctx.stroke();
+    ctx.fillStyle = h.ink;
+    ctx.font = "700 66px 'Archivo Variable', 'Barlow Condensed', sans-serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(h.n), cx, cy + 4);
+  });
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      depthTest: false,
+      sizeAttenuation: !print
+    })
+  );
+  if (print) sprite.scale.set(0.09, 0.045, 1);
+  else sprite.scale.set(3.4, 1.7, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
 /** A small white tag with a piece id, always facing the camera. */
 function idSprite(id: number): THREE.Sprite {
   const w = 128;
@@ -951,7 +1208,7 @@ function setDimmed(group: THREE.Group, on: boolean, print = false) {
       faded = original.clone();
       if (print) {
         if ('color' in faded && faded.color instanceof THREE.Color) {
-          faded.color.lerp(new THREE.Color(0xffffff), 0.55);
+          faded.color.lerp(new THREE.Color(0xffffff), 0.35);
         }
       } else {
         faded.transparent = true;
@@ -1575,6 +1832,7 @@ export function createCourseView(
         const model = buildCourse(data.scene, mats, {
           layers: new Set(s.layers),
           tiles: new Set(s.tiles),
+          columns: new Set(s.columns),
           pillars: new Set(s.pillars),
           walls: new Set(s.walls),
           rails: new Set(s.rails)
@@ -1630,6 +1888,37 @@ export function createCourseView(
           // The world group mirrors z.
           centre.add(new THREE.Vector3(x, base, -z));
         });
+        // A column put up on its own gets its stacker counts on top, as in
+        // the GraviTrax manuals: grey for large stackers, dark for small.
+        for (const st of s.stacks) {
+          const where =
+            st.tile >= 0
+              ? {
+                  cell: data.scene.tiles[st.tile].cell,
+                  top: levelHeight(data.scene.tiles[st.tile].level)
+                }
+              : {
+                  cell: data.scene.pillars[-1 - st.tile].cell,
+                  top: levelHeight(data.scene.pillars[-1 - st.tile].upper)
+                };
+          const [x, z] = cellCentre(where.cell);
+          const label = stackSprite(st.large, st.small, print, mats.c);
+          const lift = print ? Math.max(1.5, radius * 0.05) : 1.2;
+          label.position.set(x, where.top + lift, z);
+          mark.add(label);
+          if (print) {
+            const leader = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(x, where.top, z),
+                new THREE.Vector3(x, where.top + lift, z)
+              ]),
+              leaderMat
+            );
+            leader.renderOrder = 9;
+            mark.add(leader);
+            badges.push({ label, leader, base: new THREE.Vector3(x, where.top, z) });
+          }
+        }
         if (s.placements.length) centre.divideScalar(s.placements.length);
         world.add(model, mark);
         return { model, mark, centre: s.placements.length ? centre : null };

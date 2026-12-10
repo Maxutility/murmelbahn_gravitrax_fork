@@ -15,6 +15,17 @@ export interface Palette {
   wall: number;
   balcony: number;
   marble: number;
+  /** White plastic of the pieces, and the floor of their marble channels. */
+  piece: number;
+  channel: number;
+  /** Large stackers are light grey, small ones dark, as in the sets. */
+  stackerLarge: number;
+  stackerSmall: number;
+  /** The lime green of Power pieces. */
+  power: number;
+  /** Raised sockets on the base plates, some of them green as on the real plates. */
+  socket: number;
+  socketAccent: number;
   /** Outlines on piece edges, and how strongly they show. */
   edge: number;
   edgeOpacity: number;
@@ -35,6 +46,13 @@ export const COLOURS: Palette = {
   wall: 0x7d8f99,
   balcony: 0x8a969c,
   marble: 0xe8572a,
+  piece: 0xf4f3ef,
+  channel: 0xb3babf,
+  stackerLarge: 0xb4babd,
+  stackerSmall: 0x4a5055,
+  power: 0x8cc63f,
+  socket: 0x4a545a,
+  socketAccent: 0x7fae3a,
   edge: 0x0b120e,
   edgeOpacity: 0.45
 };
@@ -45,7 +63,7 @@ export const COLOURS: Palette = {
  */
 export const LIGHT_COLOURS: Palette = {
   table: 0xffffff,
-  plate: 0xf1f3f4,
+  plate: 0xcfd4d7,
   plateSlot: 0xe2e6e8,
   ivory: 0xe9e4d8,
   groove: 0x22272b,
@@ -58,6 +76,13 @@ export const LIGHT_COLOURS: Palette = {
   wall: 0x6f7f88,
   balcony: 0x7a868c,
   marble: 0xe8572a,
+  piece: 0xffffff,
+  channel: 0xaab2b7,
+  stackerLarge: 0xb9bfc2,
+  stackerSmall: 0x50575c,
+  power: 0x8cc63f,
+  socket: 0xffffff,
+  socketAccent: 0xa9cf6a,
   edge: 0x15191c,
   edgeOpacity: 0.9
 };
