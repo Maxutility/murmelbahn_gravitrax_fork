@@ -6,3 +6,6 @@ lib/tests/test-data
 # Ravensburger manuals are copyrighted: the PDFs stay local. Their inventory
 # (docs/manuals/README.txt) is tracked.
 docs/manuals/**/*.pdf
+
+# TypeScript bindings ts-rs writes when the Rust tests run
+lib/bindings/
