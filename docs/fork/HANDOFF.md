@@ -58,6 +58,23 @@ All work is on the branch `ander-print-and-generator` (pushed to `origin`, not y
 - **Official course codes** for the set's courses A–F couldn't be found online.
 - **Windows quirks:** see `CLAUDE.md`.
 
+## Next session: the Power generator
+
+Agreed with the user on 2026-12-09: after this handoff, the next piece of work is the Power-aware generator (to-do item 1). A starting plan:
+
+1. **Learn how people use Power pieces.** Download the 240 Power courses from the public index (`https://murmelbahn.fly.dev/api/courses/index`, field `power: true`; course bytes from `/api/course/<code>/raw` on the live site or a local run) and tally which piece sends to which, which colours, and common patterns. Decode with the existing parser: `power_signal_mode` on each tile (`lib/src/app/layer.rs`, enum `PowerSignalMode`: Off, Red, Green, Blue, Automatic). The scene sent to the browser (`lib/src/app/scene.rs`) does not carry it yet.
+2. **Model signals in the simulator** (`lib/src/generate/flow.rs`, which follows marbles with `roll`, `routes`, `marble_sequence`): a marble passing a Trigger or reaching a Finish Trigger sends its colour; Levers, Elevators, Dome Starters, Dropdown Switches and Queues set to that colour react. The flow model is untimed but event-driven, which suits signals.
+3. **Let the generator place them** (`lib/src/generate/v6.rs` `generate_with`, placement rules in `build.rs`, where `can_place_v6` decides what may be required; and `check_required` in `generate.rs` gives the "cannot place this piece yet" error). Fix Elevator plus Lever in one course.
+4. **Patterns and themes:** build courses around a couple of standout pieces (for example, a trigger firing a lever, the finish releasing the next marble from the dome, a trigger flipping a dropdown switch), so courses differ from each other.
+5. **Write the colours** into the `.course` file (`lib/src/app/write.rs` already writes `power_signal_mode`; `build.rs` and `placement.rs` set it to `None` today) and into the scene, so the printouts can show each piece's colour setting.
+6. **Decide generator versus skill** once the shape of the work is clear: improving the generator, or a course-design skill for Claude with a validate-and-fix engine built on the simulator. The user is open to either; pick what gives the most varied, reliably buildable courses, and explain why.
+
+Useful for testing:
+
+- Generate through the API: `POST /api/generate` with `{"inventory":{"sets":{"power_starter_xxl":1},"corrections":{}},"required":["Elevator"],"seed":7,"size":"medium","engine":6}`. The print page for it is `/generate/print?p=<that JSON in base64url>&s=1`. The generator rate-limits requests; wait a moment between bursts.
+- Rust tests: `~/.cargo/bin/cargo test -p murmelbahn-lib` (the generator's own tests include `every_action_piece_can_be_required` in `v6.rs`); examples in `lib/examples/` (`generate.rs`, `scene.rs`, `flow_score.rs`).
+- The servers may not be running in a new session: start them with `dev.ps1`.
+
 ## To-do
 
 In rough priority order.
