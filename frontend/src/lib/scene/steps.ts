@@ -49,6 +49,32 @@ export interface Stack {
   small: number;
 }
 
+/**
+ * A part and how many of it a step uses. `icon` names the part's picture: a
+ * tile kind, or `stacker:large`, `stacker:small`, `rail:<Short|Medium|Long>`,
+ * `rail:<kind>`, `layer:<kind>`, `plate`, `wall` or `balcony`.
+ */
+export interface PartCount {
+  label: string;
+  count: number;
+  icon: string;
+}
+
+/** Counts of parts by label, remembering each label's picture. */
+class Tally {
+  private counts = new Map<string, PartCount>();
+  add(label: string, icon: string, n = 1) {
+    const c = this.counts.get(label);
+    if (c) c.count += n;
+    else this.counts.set(label, { label, count: n, icon });
+  }
+  list(): PartCount[] {
+    return [...this.counts.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label)
+    );
+  }
+}
+
 /** Pieces added in one build step, by index into the scene's lists. */
 export interface BuildStep {
   title: string;
@@ -62,7 +88,8 @@ export interface BuildStep {
   pillars: number[];
   walls: number[];
   rails: number[];
-  parts: { label: string; count: number }[];
+  /** Parts this step uses, each with the key of its picture (see `PartCount`). */
+  parts: PartCount[];
 }
 
 /** Most pieces placed in one step, so a step fits in one look at the table. */
@@ -81,20 +108,14 @@ export function parseStepSize(value: string | null): number {
   return Number.isInteger(n) && n >= 1 && n <= 12 ? n : STEP_SIZE;
 }
 
-function stackerParts(heights: number[], parts: Map<string, number>, lang: Lang) {
+function stackerParts(heights: number[], parts: Tally, lang: Lang) {
   const m = t(lang).steps;
   for (const h of heights) {
     if (h <= 0) continue;
-    if (h % 2 === 1) parts.set(m.smallStacker, (parts.get(m.smallStacker) ?? 0) + 1);
+    if (h % 2 === 1) parts.add(m.smallStacker, 'stacker:small');
     const large = Math.floor(h / 2);
-    if (large > 0) parts.set(m.largeStacker, (parts.get(m.largeStacker) ?? 0) + large);
+    if (large > 0) parts.add(m.largeStacker, 'stacker:large', large);
   }
-}
-
-function sorted(parts: Map<string, number>) {
-  return [...parts]
-    .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 /** Large and small stackers in a column `height` small stackers tall. */
@@ -147,7 +168,7 @@ export function buildSteps(
   if (plates.length) {
     const first = empty(m.platesTitle);
     first.layers = plates.map(({ i }) => i);
-    first.parts = [{ label: m.basePlate, count: plates.length }];
+    first.parts = [{ label: m.basePlate, count: plates.length, icon: 'plate' }];
     steps.push(first);
   }
 
@@ -172,7 +193,7 @@ export function buildSteps(
   ].sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
   for (let k = 0; k < standing.length; k += size * 2) {
     const step = empty(m.columnsTitle);
-    const parts = new Map<string, number>();
+    const parts = new Tally();
     for (const c of standing.slice(k, k + size * 2)) {
       step.stacks.push({ tile: c.tile, ...split(c.height) });
       if (c.tile >= 0) {
@@ -184,7 +205,7 @@ export function buildSteps(
       }
       stackerParts([c.height], parts, lang);
     }
-    step.parts = sorted(parts);
+    step.parts = parts.list();
     steps.push(step);
   }
 
@@ -208,14 +229,14 @@ export function buildSteps(
   let count = 0;
   const flush = () => {
     if (count === 0) return;
-    const parts = new Map<string, number>();
+    const parts = new Tally();
     const columns: number[] = [];
     for (const i of current.tiles) {
       const t = scene.tiles[i];
       const fam = family(t.kind);
       if (fam !== 'stacker' || isTower(t.kind)) {
         const label = isTower(t.kind) ? m.stackerTower : pieceLabel(t.kind, lang);
-        parts.set(label, (parts.get(label) ?? 0) + 1);
+        parts.add(label, t.kind);
       }
       // A column put up in an earlier step is already standing.
       if (!columnDone.has(i)) {
@@ -226,20 +247,20 @@ export function buildSteps(
     for (const i of current.pillars) columns.push(scene.pillars[i].upper - scene.pillars[i].lower);
     stackerParts(columns, parts, lang);
     for (const i of current.layers) {
-      const label = scene.layers[i].kind === 'SmallLayer' ? m.smallLayer : m.largeLayer;
-      parts.set(label, (parts.get(label) ?? 0) + 1);
+      const kind = scene.layers[i].kind;
+      parts.add(kind === 'SmallLayer' ? m.smallLayer : m.largeLayer, `layer:${kind}`);
     }
     for (const i of current.walls) {
-      parts.set(m.wall, (parts.get(m.wall) ?? 0) + 1);
+      parts.add(m.wall, 'wall');
       const b = scene.walls[i].balconies.length;
-      if (b) parts.set(m.balcony, (parts.get(m.balcony) ?? 0) + b);
+      if (b) parts.add(m.balcony, 'balcony', b);
     }
     for (const i of current.rails) {
       const r = scene.rails[i];
       const label = (r.length && railLabel[r.length]) || pieceLabel(r.kind, lang);
-      parts.set(label, (parts.get(label) ?? 0) + 1);
+      parts.add(label, r.length ? `rail:${r.length}` : `rail:${r.kind}`);
     }
-    current.parts = sorted(parts);
+    current.parts = parts.list();
     current.placements = current.tiles
       .filter((i) => family(scene.tiles[i].kind) !== 'stacker' || isTower(scene.tiles[i].kind))
       .map((i) => ({

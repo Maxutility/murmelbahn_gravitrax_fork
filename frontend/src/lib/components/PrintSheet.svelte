@@ -7,7 +7,6 @@
   import type { Lang } from '$lib/i18n/lang';
   import type { BomSection } from '$lib/bom';
   import { STEP_SIZES, buildSteps, parseStepSize } from '$lib/scene/steps';
-  import type { CourseView } from '$lib/scene/render';
   import type { SceneResponse } from '$lib/scene/types';
 
   interface Spec {
@@ -58,6 +57,9 @@
   const WIDTH = 1600;
   const HEIGHT = 1000;
   let images = $state<string[]>([]);
+  /** Part pictures by `PartCount.icon` key. */
+  let icons = $state<Record<string, string>>({});
+  const ICON = 160;
   let done = $state(0);
   let noWebgl = $state(false);
   let mounted = $state(false);
@@ -72,7 +74,10 @@
     images = [];
     done = 0;
     if (list.length === 0) return;
-    const render = await import('$lib/scene/render');
+    const [render, manual] = await Promise.all([
+      import('$lib/scene/render'),
+      import('$lib/manual/stage')
+    ]);
     if (id !== run) return;
     if (!render.webglAvailable()) {
       noWebgl = true;
@@ -80,21 +85,23 @@
     }
     // One renderer for every picture, so a long course does not open a WebGL
     // context per step.
-    const view: CourseView = render.createCourseView(host, current, {
-      autoplay: false,
-      steps: list,
-      light: true
-    });
+    const stage = manual.createManualStage(host, current, list);
     try {
+      // The part pictures first: they are small and quick.
+      const keys = [...new Set(list.flatMap((s) => s.parts.map((p) => p.icon)))];
+      const drawn: Record<string, string> = {};
+      for (const k of keys) drawn[k] = stage.icon(k, ICON);
+      if (id !== run) return;
+      icons = drawn;
       for (let i = 0; i < list.length; i++) {
         if (id !== run) return;
-        images[i] = view.still(i, WIDTH, HEIGHT);
+        images[i] = stage.picture(i, WIDTH, HEIGHT);
         done = i + 1;
         // Let the page paint the progress between pictures.
         await new Promise((r) => setTimeout(r, 0));
       }
     } finally {
-      view.dispose();
+      stage.dispose();
     }
   }
 
@@ -260,30 +267,20 @@
           </div>
         </div>
         <div class="step-lists">
-          {#if step.placements.length}
-            <div class="add-box">
-              <h3>{m.print.add}</h3>
-              <ol class="placements">
-                {#each step.placements as p, n (n)}
-                  <li>
-                    <span class="print-badge">{n + 1}</span>
-                    <span>
-                      {p.label}{#if p.stack}<small>
-                          {p.tile < 0 ? m.steps.of : m.steps.on}
-                          {p.stack}
-                        </small>{/if}
-                    </span>
-                  </li>
-                {/each}
-              </ol>
-            </div>
-          {/if}
           {#if step.parts.length}
             <div class="parts-box">
               <h3>{m.print.parts}</h3>
               <ul class="step-parts">
                 {#each step.parts as part (part.label)}
-                  <li><span class="n">{part.count}</span> {part.label}</li>
+                  <li class="part">
+                    {#if icons[part.icon]}
+                      <img class="part-icon" src={icons[part.icon]} alt="" />
+                    {:else}
+                      <span class="part-icon"></span>
+                    {/if}
+                    <span class="n">{part.count}×</span>
+                    <span>{part.label}</span>
+                  </li>
                 {/each}
               </ul>
             </div>
@@ -369,8 +366,7 @@
     grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
     gap: 1rem 2rem;
   }
-  ul,
-  ol {
+  ul {
     margin: 0 0 0.9rem;
     padding: 0;
     list-style: none;
@@ -424,26 +420,19 @@
       var(--color-line) 9px
     );
   }
-  .placements li {
+  .step-parts .part {
     display: flex;
-    gap: 0.5rem;
-    align-items: baseline;
+    align-items: center;
+    gap: 0.4rem;
   }
-  .placements small {
-    margin-left: 0.35em;
-    color: var(--color-ink-soft);
-  }
-  .print-badge {
+  .part-icon {
     flex: none;
-    display: inline-grid;
-    place-items: center;
-    width: 1.45rem;
-    height: 1.45rem;
-    border: 2px solid var(--color-ink);
-    border-radius: 50%;
-    background: #f0b33c;
-    font-size: 0.8rem;
-    font-weight: 700;
+    width: 3.4rem;
+    height: 3.4rem;
+    object-fit: contain;
+  }
+  .step-parts .n {
+    min-width: 2rem;
   }
   .offscreen {
     position: fixed;
@@ -498,8 +487,7 @@
     li {
       padding: 0.02in 0;
     }
-    ul,
-    ol {
+    ul {
       margin-bottom: 0.08in;
     }
     .print-hint {
@@ -553,8 +541,7 @@
       break-before: page;
     }
     /* A list margin at the bottom of a full page would push a blank page. */
-    .print-step ul,
-    .print-step ol {
+    .print-step ul {
       margin-bottom: 0;
     }
     .step-top,
@@ -579,22 +566,8 @@
     .plan :global(svg) {
       width: 100%;
     }
-    .add-box {
-      grid-area: add;
-    }
     .parts-box {
       grid-area: parts;
-    }
-    .placements {
-      columns: 3;
-      column-gap: 0.25in;
-    }
-    .print-badge {
-      width: 0.22in;
-      height: 0.22in;
-      font-size: 8pt;
-      print-color-adjust: exact;
-      -webkit-print-color-adjust: exact;
     }
     .picture img {
       print-color-adjust: exact;
@@ -619,11 +592,6 @@
       columns: 2;
       column-gap: 0.15in;
       font-size: 10pt;
-    }
-    .one-up .print-badge {
-      width: 0.26in;
-      height: 0.26in;
-      font-size: 9pt;
     }
 
     /* Two steps per portrait page: 7.7 x 10.2 in, so 5 in for each step. */
