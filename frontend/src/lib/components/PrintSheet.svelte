@@ -268,6 +268,9 @@
                   </li>
                 {/each}
               </ul>
+              {#each step.parts.filter((p) => m.steps.powerTips[p.icon]) as part (part.icon)}
+                <p class="power-tip">{m.steps.powerTips[part.icon]}</p>
+              {/each}
             </div>
           {/if}
           <figure class="picture">
@@ -419,6 +422,11 @@
     width: 3.4rem;
     height: 3.4rem;
     object-fit: contain;
+  }
+  .power-tip {
+    margin: 0.6em 0 0;
+    font-size: 0.8em;
+    line-height: 1.3;
   }
   .step-parts .n {
     min-width: 2rem;

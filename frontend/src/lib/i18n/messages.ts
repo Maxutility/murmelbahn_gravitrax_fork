@@ -192,6 +192,13 @@ const en = {
   steps: {
     platesTitle: 'Lay out the base plates',
     columnsTitle: 'Stack the columns',
+    powerTips: {
+      Lever:
+        'Lever: press its button once, so it glows white. It then lifts every marble by itself.',
+      Elevator: 'Elevator: press its button once, so it glows white.',
+      DomeStarter:
+        'Dome Starter: press its button once to switch it on, then once more for each marble.'
+    } as Record<string, string>,
     layerTitle: 'Clear layer on its pillars',
     upTo: (n: number) => `Up to ${n} ${plural(n, 'stacker', 'stackers')} high`,
     ground: 'On the base plates',
@@ -677,6 +684,13 @@ const de: Messages = {
   steps: {
     platesTitle: 'Grundplatten auslegen',
     columnsTitle: 'Höhensteine stapeln',
+    powerTips: {
+      Lever:
+        'Hebel: einmal auf den Knopf drücken, bis er weiß leuchtet. Dann hebt er jede Kugel von selbst.',
+      Elevator: 'Aufzug: einmal auf den Knopf drücken, bis er weiß leuchtet.',
+      DomeStarter:
+        'Kuppelstarter: einmal auf den Knopf drücken zum Einschalten, dann einmal für jede Kugel.'
+    },
     layerTitle: 'Transparente Ebene auf ihre Säulen setzen',
     upTo: (n) => `Bis zu ${n} ${plural(n, 'Höhenstein', 'Höhensteine')} hoch`,
     ground: 'Auf den Grundplatten',

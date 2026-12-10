@@ -313,15 +313,13 @@ pub enum Stop {
     },
 }
 
-/// Tile kinds where a course is meant to end.
+/// Tile kinds where a course is meant to end. Not the Finish Trigger: it is
+/// a straight piece the marble rolls through into the Finish Arena, sending
+/// a signal on the way (XXL manual p. 10).
 pub fn is_finish(kind: &TileKind) -> bool {
     matches!(
         kind,
-        TileKind::GoalBasin
-            | TileKind::GoalRail
-            | TileKind::FinishArena
-            | TileKind::KstFinish
-            | TileKind::FinishTrigger
+        TileKind::GoalBasin | TileKind::GoalRail | TileKind::FinishArena | TileKind::KstFinish
     )
 }
 

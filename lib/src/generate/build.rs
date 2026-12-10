@@ -11,7 +11,8 @@ use crate::app::course::{
     ObjectiveKind, SaveDataHeader,
 };
 use crate::app::layer::{
-    CellConstructionData, LayerKind, TileKind, TileTowerConstructionData, TileTowerTreeNodeData,
+    CellConstructionData, LayerKind, PowerSignalMode, TileKind, TileTowerConstructionData,
+    TileTowerTreeNodeData,
 };
 use crate::app::pillar::PillarConstructionData;
 use crate::app::placement::{SIDE_OFFSETS, StraightRailLength};
@@ -147,6 +148,12 @@ const DROP_TO_CATCH: i32 = 7;
 /// underside, and a neighbour 9 small stackers higher takes it at groove
 /// height (0.27 + 9 * 0.36 = 3.51).
 const CASCADE_LIFT: i32 = 9;
+
+/// Small stackers a Lever lifts the marble: the XXL manual (p. 8) puts the
+/// piece it hands over to four large stackers above the Lever's own, and
+/// Ravensburger's FAQ says it launches the marble "around four height
+/// blocks". It lets go at 3.55, a little above that piece's groove (3.15).
+const LEVER_LIFT: i32 = 8;
 
 /// Small stackers the tile feeding a splash stands above it: its exit then
 /// sits 0.27 + 8 * 0.36 = 3.15 above the splash, inside the window the splash
@@ -381,6 +388,10 @@ pub(crate) struct Builder<'a> {
     pub entered_tile: usize,
     /// World side the next path tile placed must have among its exits.
     pub want_exit: Option<u8>,
+    /// World side the next path tile must leave by, or finish the course:
+    /// the track after a Lever has to run straight on (Ravensburger's FAQ:
+    /// on a curve the thrown marble flies off).
+    pub straight_on: Option<u8>,
     /// Lets tiles and rails go on the plates under clear layers, see
     /// [`Builder::under_slot`]. Off, the builder places exactly as it always
     /// has, which v5's reproducible courses depend on.
@@ -881,6 +892,12 @@ impl Builder<'_> {
             if self.want_exit.is_some_and(|w| !sides.contains(&w)) {
                 continue;
             }
+            if self
+                .straight_on
+                .is_some_and(|w| !finishes && !sides.contains(&w))
+            {
+                continue;
+            }
             let stack = height - self.surface_at(cell, height);
             if stack < 0 {
                 return None;
@@ -936,13 +953,13 @@ impl Builder<'_> {
                 )
             }
             // In through local side 3 at groove height, lifted out through
-            // side 0 to the neighbour as high as a cascade's.
+            // side 0 to a neighbour four large stackers higher (`LEVER_LIFT`).
             TileKind::Lever => {
                 let rotation = (0..6).find(|r| local_side(entry, *r) == 3)?;
                 (
                     rotation,
                     height,
-                    vec![(world_side(0, rotation), height + CASCADE_LIFT)],
+                    vec![(world_side(0, rotation), height + LEVER_LIFT)],
                     true,
                 )
             }
@@ -1261,7 +1278,15 @@ impl Builder<'_> {
                 });
             }
         };
+        let after_lever = self
+            .tiles
+            .get(open.tile)
+            .is_some_and(|t| t.kind == TileKind::Lever);
         if ACTION_TILES.contains(kind) || V6_ACTION_TILES.contains(kind) {
+            if after_lever {
+                rail_back(self);
+                return Err(Refusal::Piece);
+            }
             let placed = if *kind == TileKind::Splash && (rail.is_some() || drop != 0) {
                 None
             } else {
@@ -1279,7 +1304,10 @@ impl Builder<'_> {
                 }
             };
         }
-        match self.place(target, kind, entry, height) {
+        self.straight_on = after_lever.then_some(open.side);
+        let placed = self.place(target, kind, entry, height);
+        self.straight_on = None;
+        match placed {
             Some(sides) => {
                 let tile = self.tiles.len() - 1;
                 lay_rail(self, tile);
@@ -1394,6 +1422,7 @@ pub(crate) fn new_builder<'a>(
         required: required.to_vec(),
         entered_tile: 0,
         want_exit: None,
+        straight_on: None,
         under: false,
         taken_under: HashSet::new(),
         rail_under: HashSet::new(),
@@ -1619,13 +1648,20 @@ pub(crate) fn to_course(plan: &Plan, cat: &Catalogue) -> (SaveDataHeader, skytra
             }
         }
     };
+    // The Elevator only works on its own, and the generator's Levers lift
+    // every marble that arrives, which is the Lever's white (automatic)
+    // setting. Nothing generated sends colour signals yet.
+    let power_mode = |kind: &TileKind| match kind {
+        TileKind::Lever | TileKind::Elevator => Some(PowerSignalMode::Automatic),
+        _ => None,
+    };
     let node = |kind: &TileKind, height: i32, rotation: i32, retainer_id: Option<i32>| {
         TileTowerConstructionData {
             kind: kind.clone(),
             height_in_small_stacker: height,
             hex_rotation: rotation,
             retainer_id,
-            power_signal_mode: None,
+            power_signal_mode: power_mode(kind),
             light_stone_color_mode: None,
         }
     };

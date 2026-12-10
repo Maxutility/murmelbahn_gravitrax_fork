@@ -308,7 +308,17 @@ fn path_tiles_in_stock(stock: &HashMap<Element, i32>) -> usize {
 /// Every way to reach on from `open`: (rail pieces, drop).
 fn reach_options(b: &Builder, open: &Open) -> Vec<(usize, i32)> {
     let mut options = Vec::new();
-    for drop in 0..=2.min(open.height) {
+    // A Lever hands over to a piece exactly four large stackers up.
+    let most = if b
+        .tiles
+        .get(open.tile)
+        .is_some_and(|t| t.kind == TileKind::Lever)
+    {
+        0
+    } else {
+        2
+    };
+    for drop in 0..=most.min(open.height) {
         options.push((0, drop));
     }
     if !open.adjacent_only {
@@ -1567,6 +1577,44 @@ mod tests {
             )
             .unwrap_or_else(|e| panic!("a course with a {kind:?}: {e}"));
             assert!(g.courses[0].plan.tiles.iter().any(|t| t.kind == kind));
+        }
+    }
+
+    /// A Lever hands its marble to a piece four large stackers higher that
+    /// carries it straight on (or is the finish), as the XXL manual (p. 8)
+    /// and Ravensburger's FAQ say, and is saved in its automatic setting.
+    #[test]
+    fn a_lever_hands_over_straight_on_four_stackers_up() {
+        let stock = stock_of(&[("power_starter_xxl", 1)]);
+        let cat = Catalogue::shared();
+        for seed in 1..=3 {
+            let g = generate(
+                &stock,
+                &[TileKind::Lever],
+                seed,
+                Settings::for_target(30),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+            let tiles = &g.courses[0].plan.tiles;
+            let lever = tiles
+                .iter()
+                .find(|t| t.kind == TileKind::Lever)
+                .expect("a lever");
+            let out = world_side(0, lever.rotation);
+            let next = tiles
+                .iter()
+                .find(|t| t.cell == neighbour(lever.cell, out) && t.height == lever.height + 8)
+                .unwrap_or_else(|| panic!("seed {seed}: nothing four stackers up"));
+            let entry = local_side((out + 3) % 6, next.rotation);
+            let ways = cat.get(&next.kind).unwrap().next(Port::Side(entry), 0);
+            assert!(
+                ways.iter()
+                    .any(|t| t.to == Port::Outside
+                        || t.to == Port::Side(local_side(out, next.rotation))),
+                "seed {seed}: {:?} after the lever does not run straight on",
+                next.kind
+            );
         }
     }
 

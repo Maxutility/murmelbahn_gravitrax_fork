@@ -23,7 +23,7 @@ A personal fork of Murmelbahn (unofficial GraviTrax course viewer and generator)
 - `npm run lint` reports line-ending problems in untouched files. Use `npx eslint .` and `npx prettier --check --end-of-line auto .`.
 - Python can render PDF pages to images with `import fitz` (PyMuPDF in the user's site packages; run without `-I` for files we made ourselves).
 - Dev mode logs a harmless 404 for `/favicon.ico`.
-- If Vitest fails at start-up with `Cannot read properties of undefined (reading 'config')` on every file, its cache is stale (the dev server rewrites Vite's shared cache while it runs): delete `frontend/node_modules/.vite/vitest` and run again.
+- If Vitest fails at start-up with `Cannot read properties of undefined (reading 'config')` on every file, its cache is stale (the dev server rewrites Vite's shared cache while it runs): delete `frontend/node_modules/.vite/vitest` and run again. If that is not enough, `npx vitest run --cache=false` works.
 
 ## Instruction pictures: style rules from the user
 

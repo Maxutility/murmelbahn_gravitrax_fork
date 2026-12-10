@@ -50,10 +50,17 @@ All work is on the branch `ander-print-and-generator` (pushed to `origin`, not y
 
 ## Findings worth knowing
 
-- **Generator and Power pieces** (tested with Ander's set):
-  - The Trigger, Queue and Finish Trigger are rejected outright ("cannot place this piece yet").
-  - No course can include both the Elevator and the Lever (0 complete layouts).
-  - The Lever and Elevator are modelled as lifts that work on their own (`lib/src/generate/build.rs`), and nothing sets `power_signal_mode` (`build.rs`, `placement.rs`). In the real set the Lever waits for a colour signal from a Trigger, the Finish Trigger or the remote (manual pp. 6–14), so generated Lever courses only work with the remote.
+- **How Ander's Power pieces really work** (XXL manual pp. 5–14 and Ravensburger's POWER FAQ, researched 2026-12-10):
+  - *Senders* (red, green or blue): the Controller (remote), the Trigger (works both ways) and the Finish Trigger (one way, arrows towards the Finish Arena, which must follow it directly; too slow or too fast a marble fails, p. 10).
+  - *Receivers* (set to red, green or blue, or off): the Dome Starter (holds up to 7 marbles and lets one go per signal or per press of its button) and the Dropdown Switch (enters 2 large stackers up, leaves at 0; a signal flips its flap, pp. 7 and 13). Each receiver needs a sender on its own colour; receivers can't be chained.
+  - *Lever*: white = automatic (lifts each marble that arrives), or red/green/blue = waits for that colour (p. 6: 1 press white, 2 red, 3 green, 4 blue, 5 off). It hands the marble to a piece 4 large stackers up, which must carry it straight on (p. 8; on a curve the marble flies off).
+  - *Elevator*: automatic only (1 press = on, white). In at the bottom, out 7 large stackers up (p. 9). Not in bright sunlight (its sensor).
+  - *Queue*: a passive tile where marbles from several directions wait in line; recommended before a Lever or Elevator.
+  - All Power pieces go to sleep after 10 minutes unused.
+- **What the generator and simulator do with them:**
+  - The Lever and Elevator are lifts that work on their own, which is right for their white setting, and generated courses now save them as Automatic (`build.rs`, `power_mode`). Printouts tell Ander how to set the Lever, Elevator and Dome Starter (`steps.powerTips` in `messages.ts`).
+  - Fixed on 2026-12-10: the Lever now hands over exactly 8 small stackers up (it was 9, read off saved courses) to a piece that runs straight on or is the finish (`LEVER_LIFT`, `Builder::straight_on`, test `a_lever_hands_over_straight_on_four_stackers_up`). The simulator no longer treats the Finish Trigger as a finish (`flow.rs` `is_finish`).
+  - Still missing: the Trigger, Queue and Finish Trigger can't be placed ("cannot place this piece yet"), so nothing sends signals. The simulator has no signals (Dome Starter releases are taken as button presses), and the Dropdown Switch always takes one way. No course can include both the Elevator and the Lever.
 - **Public course corpus.** The live site's index (`https://murmelbahn.fly.dev/api/courses/index`) has 914 courses, 240 of them with Power pieces: good examples of how people use triggers and levers. Only one fits Ander's set as it is, but 88 are within three parts, and 69 of those only lack the classic Starter, which his Dome Starter might replace.
 - **Official course codes** for the set's courses A–F couldn't be found online.
 - **Windows quirks:** see `CLAUDE.md`.
@@ -62,7 +69,7 @@ All work is on the branch `ander-print-and-generator` (pushed to `origin`, not y
 
 Agreed with the user on 2026-12-09: after this handoff, the next piece of work is the Power-aware generator (to-do item 1). A starting plan:
 
-1. **Learn how people use Power pieces.** Download the 240 Power courses from the public index (`https://murmelbahn.fly.dev/api/courses/index`, field `power: true`; course bytes from `/api/course/<code>/raw` on the live site or a local run) and tally which piece sends to which, which colours, and common patterns. Decode with the existing parser: `power_signal_mode` on each tile (`lib/src/app/layer.rs`, enum `PowerSignalMode`: Off, Red, Green, Blue, Automatic). The scene sent to the browser (`lib/src/app/scene.rs`) does not carry it yet.
+1. **Learn how people use Power pieces.** (How each piece works is now written up under Findings.) Download the 240 Power courses from the public index (`https://murmelbahn.fly.dev/api/courses/index`, field `power: true`; course bytes from `/api/course/<code>/raw` on the live site or a local run) and tally which piece sends to which, which colours, and common patterns. Decode with the existing parser: `power_signal_mode` on each tile (`lib/src/app/layer.rs`, enum `PowerSignalMode`: Off, Red, Green, Blue, Automatic). The scene sent to the browser (`lib/src/app/scene.rs`) does not carry it yet.
 2. **Model signals in the simulator** (`lib/src/generate/flow.rs`, which follows marbles with `roll`, `routes`, `marble_sequence`): a marble passing a Trigger or reaching a Finish Trigger sends its colour; Levers, Elevators, Dome Starters, Dropdown Switches and Queues set to that colour react. The flow model is untimed but event-driven, which suits signals.
 3. **Let the generator place them** (`lib/src/generate/v6.rs` `generate_with`, placement rules in `build.rs`, where `can_place_v6` decides what may be required; and `check_required` in `generate.rs` gives the "cannot place this piece yet" error). Fix Elevator plus Lever in one course.
 4. **Patterns and themes:** build courses around a couple of standout pieces (for example, a trigger firing a lever, the finish releasing the next marble from the dome, a trigger flipping a dropdown switch), so courses differ from each other.
