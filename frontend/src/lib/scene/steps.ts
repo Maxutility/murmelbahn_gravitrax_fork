@@ -51,7 +51,20 @@ export interface BuildStep {
 }
 
 /** Most pieces placed in one step, so a step fits in one look at the table. */
-const STEP_SIZE = 8;
+export const STEP_SIZE = 8;
+
+/**
+ * Choices offered for pieces per step on the printed instructions. Up to 12
+ * a busy step still fits on one landscape page or half a portrait page of US
+ * Letter; with more, the pictures and lists of a big course spill over.
+ */
+export const STEP_SIZES = [3, 4, 5, 6, 8, 10, 12];
+
+/** A pieces-per-step value from a link, or the default when it is not one. */
+export function parseStepSize(value: string | null): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : STEP_SIZE;
+}
 
 function stackerParts(heights: number[], parts: Map<string, number>, lang: Lang) {
   const m = t(lang).steps;
@@ -75,8 +88,16 @@ function sorted(parts: Map<string, number>) {
  * under it, at most a handful per step. A clear layer comes in the step
  * with the pillars that carry it, a wall once its first tower stands, and
  * a rail as soon as the tiles at both of its ends are placed.
+ *
+ * `stepSize` is the most pieces put down in one step. Changing it regroups
+ * the same building order into more or fewer steps; the course stays the same.
  */
-export function buildSteps(scene: Scene, lang: Lang = 'en'): BuildStep[] {
+export function buildSteps(
+  scene: Scene,
+  lang: Lang = 'en',
+  stepSize: number = STEP_SIZE
+): BuildStep[] {
+  const size = Math.max(1, Math.floor(stepSize));
   const m = t(lang).steps;
   const railLabel: Record<string, string> = {
     Short: m.shortRail,
@@ -185,7 +206,7 @@ export function buildSteps(scene: Scene, lang: Lang = 'en'): BuildStep[] {
   };
 
   for (const item of items) {
-    if (count >= STEP_SIZE) flush();
+    if (count >= size) flush();
     if (item.kind === 'tile') {
       current.tiles.push(item.index);
       const t = scene.tiles[item.index];

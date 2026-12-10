@@ -3,7 +3,7 @@
 // asserts on what a visitor sees. Run `npm run build` first, then `npm run e2e`.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 const FE = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,8 +61,12 @@ globalThis.fetch = async (input, init) => {
 };
 
 // adapter-node bundles build/server into hashed chunks, so load SvelteKit's own server output.
-const { Server } = await import(join(FE, '.svelte-kit', 'output', 'server', 'index.js'));
-const { manifest } = await import(join(FE, '.svelte-kit', 'output', 'server', 'manifest.js'));
+const { Server } = await import(
+  pathToFileURL(join(FE, '.svelte-kit', 'output', 'server', 'index.js')).href
+);
+const { manifest } = await import(
+  pathToFileURL(join(FE, '.svelte-kit', 'output', 'server', 'manifest.js')).href
+);
 const server = new Server(manifest);
 await server.init({ env: process.env });
 
@@ -127,8 +131,10 @@ async function open(file, { width = 1440, height = 900, inventory = false, query
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const url = new URL(req.url());
-    if (url.protocol === 'file:' && url.pathname.startsWith('/api/')) {
-      const body = apiAnswer(url.pathname);
+    // On Windows, "/api/..." from a file page resolves to "/C:/api/...".
+    const path = url.pathname.replace(/^\/[A-Za-z]:/, '');
+    if (url.protocol === 'file:' && path.startsWith('/api/')) {
+      const body = apiAnswer(path);
       req.respond(
         body === null
           ? { status: 404, body: 'not found' }
@@ -145,7 +151,7 @@ async function open(file, { width = 1440, height = 900, inventory = false, query
     );
   }
   await page.setViewport({ width, height });
-  await page.goto(`file://${file}${query}`, { waitUntil: 'load' });
+  await page.goto(`${pathToFileURL(file).href}${query}`, { waitUntil: 'load' });
   await new Promise((r) => setTimeout(r, 1500));
   return { page, errors };
 }
@@ -286,11 +292,9 @@ console.log('build steps');
   await page.close();
 }
 
-console.log('print instructions');
-{
-  const file = await render('/course/TESTFINISH/print', 'print');
-  const { page, errors } = await open(file, { width: 1240, height: 1600 });
-  await page
+/** Waits until the print button is enabled, which it is once every picture is drawn. */
+const waitForPictures = (page) =>
+  page
     .waitForFunction(
       () => {
         const b = document.querySelector('.controls button');
@@ -299,13 +303,100 @@ console.log('print instructions');
       { timeout: 60000 }
     )
     .catch(() => {});
-  const images = await page.$$eval(
+
+/** How many step pictures hold a drawn image. */
+const printedPictures = (page) =>
+  page.$$eval(
     '.picture img',
     (els) => els.filter((e) => e.getAttribute('src')?.startsWith('data:image/jpeg')).length
   );
+
+console.log('print instructions');
+{
+  const file = await render('/course/TESTFINISH/print', 'print');
+  const { page, errors } = await open(file, { width: 1240, height: 1600 });
+  await waitForPictures(page);
+  const images = await printedPictures(page);
   const steps = await page.$$eval('.print-step', (els) => els.length);
   check('print: every step gets a picture', steps > 0 && images === steps, `${images}/${steps}`);
+
+  // Fewer pieces per step gives more steps for the same course, each drawn again.
+  await page.select('.per-step select', '3');
+  await new Promise((r) => setTimeout(r, 300));
+  await waitForPictures(page);
+  const smaller = await page.$$eval('.print-step', (els) => els.length);
+  const redrawn = await printedPictures(page);
+  check('print: fewer pieces per step, more steps', smaller > steps, `${steps} -> ${smaller}`);
+  check('print: new steps all get a picture', redrawn === smaller, `${redrawn}/${smaller}`);
+  check(
+    'print: pieces per step kept in the address',
+    new URL(page.url()).searchParams.get('per') === '3',
+    page.url()
+  );
   check('print: no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await page.close();
+}
+
+console.log('printed pages');
+{
+  // US Letter in points: 792 x 612 landscape for one step a page, 612 x 792
+  // portrait for two. The parts list fills the first page, then each page
+  // holds exactly its steps: none spills onto an extra page.
+  for (const [pp, box] of [
+    [1, '792 612'],
+    [2, '612 792']
+  ]) {
+    const file = await render(`/course/TESTFINISH/print?pp=${pp}`, `print-pages-${pp}`);
+    const { page, errors } = await open(file, { width: 1240, height: 1600, query: `?pp=${pp}` });
+    await waitForPictures(page);
+    const steps = await page.$$eval('.print-step', (els) => els.length);
+    const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+    const pages = (pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    const media = pdf.match(/\/MediaBox\s*\[\s*0 0 (\d+) (\d+)/);
+    check(
+      `printed pages ${pp} per page: US Letter, ${pp === 1 ? 'landscape' : 'portrait'}`,
+      media && `${media[1]} ${media[2]}` === box,
+      media?.[0] ?? 'no MediaBox'
+    );
+    check(
+      `printed pages ${pp} per page: parts page plus one page per ${pp} steps`,
+      pages === 1 + Math.ceil(steps / pp),
+      `${pages} pages for ${steps} steps`
+    );
+    check(`printed pages ${pp}: no console errors`, errors.length === 0, errors.join(' | '));
+    await page.close();
+  }
+}
+
+console.log('print instructions for a generated course');
+{
+  const params = Buffer.from(
+    JSON.stringify({
+      v: 5,
+      inventory: { sets: { starter_xxl: 1 }, corrections: {} },
+      required: [],
+      seed: 11,
+      size: 'medium'
+    })
+  ).toString('base64url');
+  const route = `/generate/print?p=${params}&s=1&per=5`;
+  const file = await render(route, 'generate-print');
+  const { page, errors } = await open(file, {
+    width: 1240,
+    height: 1600,
+    query: `?p=${params}&s=1&per=5`
+  });
+  await waitForPictures(page);
+  const steps = await page.$$eval('.print-step', (els) => els.length);
+  const images = await printedPictures(page);
+  check('generated print: steps drawn', steps > 0 && images === steps, `${images}/${steps}`);
+  const title = await text(page, 'h1');
+  check('generated print: suggestion title', title === 'Suggestion 1', title);
+  const per = await page.$eval('.per-step select', (s) => s.value);
+  check('generated print: pieces per step from the link', per === '5', per);
+  const parts = await page.$$eval('.parts li', (els) => els.length);
+  check('generated print: parts list', parts > 0, String(parts));
+  check('generated print: no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.close();
 }
 

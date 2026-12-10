@@ -2,3 +2,6 @@
 /target
 
 lib/tests/test-data
+
+# Ravensburger manuals and other reference material: copyrighted, kept local only
+docs/manuals/

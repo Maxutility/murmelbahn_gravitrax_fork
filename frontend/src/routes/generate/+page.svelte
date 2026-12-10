@@ -58,6 +58,11 @@
           .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
       : []
   );
+  // The print page generates the same course again from this link.
+  const printHref = $derived.by(() => {
+    const p = page.url.searchParams.get('p');
+    return p ? `/generate/print?p=${p}&s=${chosen + 1}` : null;
+  });
   const have = $derived(inv ? totalParts(inv, data.setContents) : {});
   // Owned pieces first, each group alphabetical. Without counted boxes
   // nothing is owned, so the list shows everything.
@@ -287,6 +292,9 @@
             </button>
             {#if current.app_file}
               <button type="button" class="pill" onclick={download}>{m.generate.download}</button>
+            {/if}
+            {#if printHref}
+              <a class="pill" href={printHref}>{m.print.link}</a>
             {/if}
           </div>
         </div>

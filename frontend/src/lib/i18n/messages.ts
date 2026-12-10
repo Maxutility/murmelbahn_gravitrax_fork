@@ -90,6 +90,15 @@ const en = {
     noWebgl:
       'This browser cannot draw the 3D pictures. The steps below have the plan and the piece lists only.',
     back: 'Back to the course',
+    backGenerate: 'Back to the generator',
+    generatedTitle: (title: string) => `Building instructions: generated course, ${title}`,
+    generatedDescription:
+      'Printable building instructions for a generated GraviTrax course: the parts list and every build step with a picture.',
+    perStep: 'Pieces per step',
+    upTo: (n: number) => `up to ${n}`,
+    perPage: 'Steps per page',
+    onePerPage: '1, landscape',
+    twoPerPage: '2, portrait',
     step: (n: number, total: number) => `Step ${n} of ${total}`,
     add: 'Put down',
     parts: 'Parts for this step',
@@ -564,6 +573,15 @@ const de: Messages = {
     noWebgl:
       'Dieser Browser kann die 3D-Bilder nicht zeichnen. Die Schritte unten haben nur die Draufsicht und die Teilelisten.',
     back: 'Zurück zur Bahn',
+    backGenerate: 'Zurück zum Generator',
+    generatedTitle: (title) => `Bauanleitung: generierte Bahn, ${title}`,
+    generatedDescription:
+      'Bauanleitung zum Drucken für eine generierte GraviTrax-Bahn: Teileliste und jeder Bauschritt mit Bild.',
+    perStep: 'Teile pro Schritt',
+    upTo: (n) => `bis zu ${n}`,
+    perPage: 'Schritte pro Seite',
+    onePerPage: '1, Querformat',
+    twoPerPage: '2, Hochformat',
     step: (n, total) => `Schritt ${n} von ${total}`,
     add: 'Aufstellen',
     parts: 'Teile für diesen Schritt',
